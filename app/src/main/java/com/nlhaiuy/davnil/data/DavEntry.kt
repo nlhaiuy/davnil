@@ -1,0 +1,34 @@
+package com.nlhaiuy.davnil.data
+
+data class DavEntry(
+    val name: String,
+    val url: String,
+    val isDirectory: Boolean,
+    val size: Long?,
+    val modified: String?,
+)
+
+private val videoExtensions = setOf("mp4", "mkv", "m4v", "webm", "mov", "avi", "ts")
+
+val DavEntry.isVideo: Boolean
+    get() = !isDirectory && name.substringAfterLast('.', "").lowercase() in videoExtensions
+
+/** 文件夹在前；数字按数值比较，让第 2 集排在第 10 集前面。 */
+object EntryOrder : Comparator<DavEntry> {
+    private val chunk = Regex("\\d+|\\D+")
+
+    override fun compare(a: DavEntry, b: DavEntry): Int {
+        if (a.isDirectory != b.isDirectory) return if (a.isDirectory) -1 else 1
+        val x = chunk.findAll(a.name).map { it.value }.toList()
+        val y = chunk.findAll(b.name).map { it.value }.toList()
+        for (i in 0 until minOf(x.size, y.size)) {
+            val result = if (x[i][0].isDigit() && y[i][0].isDigit()) {
+                x[i].toBigInteger().compareTo(y[i].toBigInteger())
+            } else {
+                x[i].compareTo(y[i], ignoreCase = true)
+            }
+            if (result != 0) return result
+        }
+        return x.size - y.size
+    }
+}

@@ -1,0 +1,3 @@
+<resources>
+    <style name="Theme.Davnil" parent="android:Theme.Material.NoActionBar" />
+</resources>

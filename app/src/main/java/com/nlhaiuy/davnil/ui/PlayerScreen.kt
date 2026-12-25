@@ -1,0 +1,399 @@
+package com.nlhaiuy.davnil.ui
+
+import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ActivityInfo
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.view.SurfaceView
+import android.view.WindowManager
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nlhaiuy.davnil.AppModel
+import com.nlhaiuy.davnil.R
+import com.nlhaiuy.davnil.data.DavEntry
+import com.nlhaiuy.davnil.data.WebDavClient
+import com.nlhaiuy.davnil.player.MpvPlayer
+import com.nlhaiuy.davnil.player.StreamProxy
+import com.nlhaiuy.davnil.player.Track
+import com.nlhaiuy.davnil.player.matchSubtitles
+import com.nlhaiuy.davnil.player.toUtf8
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import java.io.File
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+@Composable
+fun PlayerScreen(model: AppModel, client: WebDavClient, key: Play, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val activity = context as Activity
+    val player = remember { MpvPlayer(context.applicationContext) }
+    val state by player.state.collectAsStateWithLifecycle()
+    var notice by remember { mutableStateOf<String?>(null) }
+    var controls by remember { mutableStateOf(true) }
+    var interaction by remember { mutableStateOf(0) }
+    val proxy = remember {
+        StreamProxy(client, key.url) { notice = "服务器不支持分段读取，拖动进度可能失败" }
+    }
+
+    fun save() {
+        val s = player.state.value
+        model.savePosition(key.url, s.position, s.duration)
+    }
+
+    DisposableEffect(Unit) {
+        val window = activity.window
+        val insets = WindowCompat.getInsetsController(window, window.decorView)
+        insets.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        insets.hide(WindowInsetsCompat.Type.systemBars())
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+
+        // 来电、其他应用播放、拔耳机时暂停
+        val audio = context.getSystemService(AudioManager::class.java)
+        val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build()
+            )
+            .setOnAudioFocusChangeListener { change -> if (change < 0) player.setPaused(true) }
+            .build()
+        audio.requestAudioFocus(focus)
+        val noisy = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = player.setPaused(true)
+        }
+        ContextCompat.registerReceiver(
+            context, noisy, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+
+        onDispose {
+            save()
+            context.unregisterReceiver(noisy)
+            audio.abandonAudioFocusRequest(focus)
+            player.release()
+            proxy.close()
+            insets.show(WindowInsetsCompat.Type.systemBars())
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            window.attributes = window.attributes.apply {
+                screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            }
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        player.setPaused(true)
+        save()
+    }
+
+    // 先取字幕和字体，再开始播放
+    LaunchedEffect(Unit) {
+        var subtitles = emptyList<Pair<File, String>>()
+        try {
+            val siblings = model.cached(key.directory) ?: model.refresh(client, key.directory)
+            val video = siblings.firstOrNull { it.url == key.url }
+                ?: DavEntry(key.title, key.url, false, null, null)
+            downloadFonts(model, client, siblings, player.fontsDir)
+            val folder = File(context.cacheDir, "subtitles").apply {
+                deleteRecursively()
+                mkdirs()
+            }
+            subtitles = matchSubtitles(video, siblings).mapIndexed { index, entry ->
+                val file = File(folder, "$index.${entry.name.substringAfterLast('.')}")
+                file.writeBytes(toUtf8(client.bytes(entry.url, MAX_SUBTITLE)))
+                file to entry.name
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            notice = "字幕加载失败：${describe(e)}"
+        }
+        player.load(proxy.url, model.position(key.url), subtitles)
+    }
+
+    // 定期记录进度，应用被系统清理时不至于丢失
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(10_000)
+            save()
+        }
+    }
+
+    LaunchedEffect(controls, interaction, state.paused) {
+        if (controls && !state.paused) {
+            delay(4_000)
+            controls = false
+        }
+    }
+    LaunchedEffect(notice) {
+        if (notice != null) {
+            delay(4_000)
+            notice = null
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(
+            factory = { SurfaceView(it).apply { holder.addCallback(player) } },
+            modifier = Modifier.fillMaxSize(),
+        )
+        PlayerGestures(
+            activity = activity,
+            player = player,
+            onTap = { controls = !controls },
+            onNotice = { notice = it },
+        )
+
+        if (!state.loaded && state.error == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
+        (state.error ?: notice)?.let {
+            Text(
+                it, color = Color.White,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 72.dp)
+                    .background(Color(0xB3000000)).padding(12.dp),
+            )
+        }
+
+        if (controls) {
+            Row(
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color(0x80000000))
+                    .safeDrawingPadding(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onBack) {
+                    Icon(painterResource(R.drawable.ic_back), "返回", tint = Color.White)
+                }
+                Text(key.title, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+
+            var dragging by remember { mutableStateOf(false) }
+            var target by remember { mutableFloatStateOf(0f) }
+            Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x80000000))
+                    .safeDrawingPadding().padding(horizontal = 16.dp),
+            ) {
+                Slider(
+                    value = if (dragging) target else state.position.toFloat(),
+                    onValueChange = {
+                        dragging = true
+                        target = it
+                        interaction++
+                    },
+                    onValueChangeFinished = {
+                        player.seekTo(target.toDouble())
+                        dragging = false
+                    },
+                    valueRange = 0f..state.duration.toFloat().coerceAtLeast(1f),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    IconButton({ player.togglePause(); interaction++ }) {
+                        val icon = if (state.paused || state.ended) R.drawable.ic_play else R.drawable.ic_pause
+                        Icon(painterResource(icon), "播放或暂停", tint = Color.White)
+                    }
+                    val shown = if (dragging) target.toDouble() else state.position
+                    Text("${clock(shown)} / ${clock(state.duration)}", color = Color.White)
+                    Box(Modifier.weight(1f))
+                    SpeedMenu(state.speed, player::setSpeed) { interaction++ }
+                    TrackMenu("音轨", state.tracks.filter { it.type == "audio" }, { interaction++ }) {
+                        player.selectTrack("audio", it)
+                    }
+                    SubtitleMenu(state.tracks.filter { it.type == "sub" }, player) { interaction++ }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerGestures(
+    activity: Activity,
+    player: MpvPlayer,
+    onTap: () -> Unit,
+    onNotice: (String) -> Unit,
+) {
+    val audio = remember { activity.getSystemService(AudioManager::class.java) }
+    Box(
+        Modifier.fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = { onTap() },
+                    // 左侧后退、右侧快进、中间暂停
+                    onDoubleTap = { offset ->
+                        when {
+                            offset.x < size.width / 3f -> player.seekBy(-10.0)
+                            offset.x > size.width * 2f / 3f -> player.seekBy(10.0)
+                            else -> player.togglePause()
+                        }
+                    },
+                )
+            }
+            .pointerInput(Unit) {
+                var startX = 0f
+                var dx = 0f
+                var dy = 0f
+                var startLevel = 0f
+                var horizontal: Boolean? = null
+                fun maxVolume() = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                detectDragGestures(
+                    onDragStart = { offset ->
+                        startX = offset.x
+                        dx = 0f
+                        dy = 0f
+                        horizontal = null
+                        startLevel = if (startX < size.width / 2) {
+                            activity.window.attributes.screenBrightness.takeIf { it >= 0 } ?: 0.5f
+                        } else {
+                            audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume()
+                        }
+                    },
+                    onDragEnd = { if (horizontal == true) player.seekBy(seekOffset(dx, size.width)) },
+                ) { change, amount ->
+                    change.consume()
+                    dx += amount.x
+                    dy += amount.y
+                    val isHorizontal = horizontal ?: (abs(dx) > abs(dy)).also { horizontal = it }
+                    if (isHorizontal) {
+                        val seconds = seekOffset(dx, size.width).roundToInt()
+                        onNotice(if (seconds >= 0) "快进 $seconds 秒" else "后退 ${-seconds} 秒")
+                    } else {
+                        val level = (startLevel - dy / size.height).coerceIn(0f, 1f)
+                        if (startX < size.width / 2) {
+                            activity.window.attributes = activity.window.attributes.apply {
+                                screenBrightness = level
+                            }
+                            onNotice("亮度 ${(level * 100).roundToInt()}%")
+                        } else {
+                            audio.setStreamVolume(AudioManager.STREAM_MUSIC, (level * maxVolume()).roundToInt(), 0)
+                            onNotice("音量 ${(level * 100).roundToInt()}%")
+                        }
+                    }
+                }
+            }
+    )
+}
+
+/** 划过整个屏幕宽度约等于 120 秒。 */
+private fun seekOffset(dx: Float, width: Int): Double = (dx / width * 120).toDouble()
+
+@Composable
+private fun SpeedMenu(speed: Double, onSelect: (Double) -> Unit, onUse: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton({ open = true; onUse() }) { Text("${speed}x", color = Color.White) }
+        DropdownMenu(open, { open = false }) {
+            for (option in listOf(0.5, 0.75, 1.0, 1.25, 1.5, 2.0)) {
+                DropdownMenuItem(text = { Text("${option}x") }, onClick = { onSelect(option); open = false })
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackMenu(title: String, tracks: List<Track>, onUse: () -> Unit, onSelect: (Int) -> Unit) {
+    if (tracks.size < 2) return
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton({ open = true; onUse() }) { Text(title, color = Color.White) }
+        DropdownMenu(open, { open = false }) {
+            for (track in tracks) {
+                DropdownMenuItem(
+                    text = { Text((if (track.selected) "✓ " else "") + track.label) },
+                    onClick = { onSelect(track.id); open = false },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SubtitleMenu(tracks: List<Track>, player: MpvPlayer, onUse: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton({ player.refreshTracks(); open = true; onUse() }) { Text("字幕", color = Color.White) }
+        DropdownMenu(open, { open = false }) {
+            DropdownMenuItem(text = { Text("关闭字幕") }, onClick = { player.selectTrack("sub", null); open = false })
+            for (track in tracks) {
+                DropdownMenuItem(
+                    text = { Text((if (track.selected) "✓ " else "") + track.label) },
+                    onClick = { player.selectTrack("sub", track.id); open = false },
+                )
+            }
+            DropdownMenuItem(text = { Text("字幕提前 0.5 秒") }, onClick = { player.adjustSubtitleDelay(-0.5) })
+            DropdownMenuItem(text = { Text("字幕延后 0.5 秒") }, onClick = { player.adjustSubtitleDelay(0.5) })
+        }
+    }
+}
+
+/** 视频目录下有 Fonts 文件夹时下载其中的字体，供 ASS 字幕使用。 */
+private suspend fun downloadFonts(model: AppModel, client: WebDavClient, siblings: List<DavEntry>, target: File) {
+    val folder = siblings.firstOrNull { it.isDirectory && it.name.equals("fonts", ignoreCase = true) } ?: return
+    model.refresh(client, folder.url)
+        .filter { !it.isDirectory && it.name.substringAfterLast('.').lowercase() in setOf("ttf", "otf", "ttc") }
+        .take(MAX_FONTS)
+        .forEach { font ->
+            // 文件名取自 URL 最后一段，拒绝带路径分隔符的名字
+            val name = font.url.toHttpUrl().pathSegments.last { it.isNotEmpty() }
+            if ('/' !in name) File(target, name).writeBytes(client.bytes(font.url, MAX_FONT))
+        }
+}
+
+private fun clock(seconds: Double): String {
+    val total = seconds.toLong().coerceAtLeast(0)
+    val h = total / 3600
+    val m = total % 3600 / 60
+    val s = total % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
+}
+
+private const val MAX_SUBTITLE = 10L * 1024 * 1024
+private const val MAX_FONT = 40L * 1024 * 1024
+private const val MAX_FONTS = 30

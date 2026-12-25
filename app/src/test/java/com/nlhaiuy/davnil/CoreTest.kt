@@ -1,0 +1,80 @@
+package com.nlhaiuy.davnil
+
+import com.nlhaiuy.davnil.data.Account
+import com.nlhaiuy.davnil.data.DavEntry
+import com.nlhaiuy.davnil.data.WebDavClient
+import com.nlhaiuy.davnil.data.parseMultistatus
+import com.nlhaiuy.davnil.player.StreamProxy
+import com.nlhaiuy.davnil.player.matchSubtitles
+import com.nlhaiuy.davnil.player.toUtf8
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Test
+import java.nio.charset.Charset
+
+class CoreTest {
+    @Test
+    fun parsesListing() {
+        fun item(href: String, type: String = "") =
+            "<D:response><D:href>$href</D:href><D:propstat><D:prop><D:resourcetype>$type</D:resourcetype>" +
+                "<D:getcontentlength>5</D:getcontentlength></D:prop><D:status>HTTP/1.1 200 OK</D:status>" +
+                "</D:propstat></D:response>"
+        val xml = """<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">""" +
+            item("/dav/", "<D:collection/>") +
+            item("/dav/ep10.mkv") +
+            item("/dav/ep2.mkv") +
+            item("/dav/%E7%94%B5%E5%BD%B1/", "<D:collection/>") +
+            item("https://evil.example/dav/x.mkv") +
+            "</D:multistatus>"
+        val entries = parseMultistatus("https://host/dav/".toHttpUrl(), xml.byteInputStream())
+        assertEquals(listOf("电影", "ep2.mkv", "ep10.mkv"), entries.map { it.name })
+        assertEquals(true, entries[0].isDirectory)
+        assertEquals(5L, entries[1].size)
+    }
+
+    @Test
+    fun matchesSubtitlesByName() {
+        fun file(name: String) = DavEntry(name, "https://host/$name", false, null, null)
+        val siblings = listOf(
+            "ep1.mkv", "ep10.mkv", "ep1.ass", "ep1.zh.srt", "ep10.ass",
+            "movie.mkv", "movie-2.mkv", "movie-2.srt",
+        ).map(::file)
+        assertEquals(listOf("ep1.ass", "ep1.zh.srt"), matchSubtitles(siblings[0], siblings).map { it.name })
+        assertEquals(emptyList<String>(), matchSubtitles(siblings[5], siblings).map { it.name })
+    }
+
+    @Test
+    fun convertsGbkToUtf8() {
+        val text = "中文字幕"
+        assertArrayEquals(text.toByteArray(), toUtf8(text.toByteArray(Charset.forName("GBK"))))
+        assertArrayEquals(text.toByteArray(), toUtf8(text.toByteArray()))
+    }
+
+    @Test
+    fun proxyForwardsRangeAndAuth() {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(
+                MockResponse.Builder().code(206).addHeader("Content-Range", "bytes 2-4/10").body("cde").build()
+            )
+            val client = WebDavClient(Account(server.url("/dav/").toString(), "u", "p"))
+            StreamProxy(client, server.url("/dav/a.mkv").toString()).use { proxy ->
+                val request = Request.Builder().url(proxy.url).header("Range", "bytes=2-4").build()
+                OkHttpClient().newCall(request).execute().use { response ->
+                    assertEquals(206, response.code)
+                    assertEquals("bytes 2-4/10", response.header("Content-Range"))
+                    assertEquals("cde", response.body.string())
+                }
+            }
+            val upstream = server.takeRequest()
+            assertEquals("bytes=2-4", upstream.headers["Range"])
+            assertNotNull(upstream.headers["Authorization"])
+        }
+    }
+}

@@ -11,11 +11,12 @@
 |---|---|
 | 界面与导航 | Compose、Material 3、Navigation 3 |
 | 网络 | OkHttp |
-| WebDAV 协议 | dav4jvm（接入前确认所用版本的网络层；不合适则自写 PROPFIND 解析） |
-| 本地缓存 | Room |
-| 凭据 | Android Keystore 加密后存 DataStore |
+| 播放取流 | 应用内本机代理，认证由 OkHttp 处理 |
+| WebDAV 协议 | 自写 PROPFIND 解析（需要的功能少，不引入 dav4jvm） |
+| 本地缓存 | 阶段 1 用内存缓存，持久化时引入 Room |
+| 凭据 | Android Keystore 加密后存 SharedPreferences |
 | 图片 | Coil，与 WebDAV 共用带认证的 OkHttpClient |
-| 视频 | libmpv |
+| 视频 | libmpv（`dev.jdtech.mpv:libmpv`，二进制按 GPL-3.0 授权） |
 | 音乐 | Media3 ExoPlayer + MediaSessionService |
 | 传输 | 用户发起的数据传输任务（UIDT） |
 
@@ -43,7 +44,7 @@
 - 图片：左右滑动、双指缩放、预加载相邻图片
 - 音乐：文件夹即歌单；后台播放、锁屏与耳机控制、歌词
 - 视频：记忆进度、倍速、手势调音量和亮度
-- 字幕：自动匹配同名文件（含 `name.zh.ass`），可手动选择；UTF-8/GBK；可调延迟、字号、位置
+- 字幕：自动匹配同名文件（含 `name.zh.ass`），可手动选择；UTF-8/GBK 自动识别；可调延迟、字号、位置
 - 删除、覆盖前确认；移动、复制默认不覆盖同名文件
 - 支持预见式返回和全面屏
 
@@ -52,9 +53,9 @@
 | 风险 | 验证方法 |
 |---|---|
 | 服务器不支持 Range | 阶段 1 用应用内请求确认返回 206 |
-| libmpv 认证与证书 | 传认证请求头，开启 TLS 校验并提供 CA 证书；确认认证信息不会被带到其他域名 |
+| libmpv 认证与证书 | 已用本机代理规避；真机确认播放和拖动正常 |
 | libmpv 原生库 | 确认支持 arm64 和 16 KB 页大小；留意其许可证 |
-| ASS 中文显示方块 | 内置中文字体，支持视频目录下的 `Fonts` |
+| ASS 中文显示方块 | 用系统 CJK 字体兜底，支持视频目录下的 `Fonts`；真机验证，不行再内置字体 |
 | Flyme 清理后台 | 真机测试息屏播放和大文件传输；引导关闭电池限制 |
 | 上传无法续传 | 标准 WebDAV 无通用续传，失败后整文件重传 |
 
