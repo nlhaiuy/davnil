@@ -4,10 +4,12 @@ import com.nlhaiuy.davnil.data.Account
 import com.nlhaiuy.davnil.data.DavEntry
 import com.nlhaiuy.davnil.data.WebDavClient
 import com.nlhaiuy.davnil.data.parseMultistatus
+import com.nlhaiuy.davnil.data.uniqueName
 import com.nlhaiuy.davnil.player.StreamProxy
 import com.nlhaiuy.davnil.player.matchSubtitles
 import com.nlhaiuy.davnil.player.parseLrc
 import com.nlhaiuy.davnil.player.toUtf8
+import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -84,5 +86,27 @@ class CoreTest {
         val lines = parseLrc("[ti:x]\n[00:12.50][01:00.5]副歌\n[00:01]开头")
         assertEquals(listOf(1000L, 12500L, 60500L), lines.map { it.time })
         assertEquals(listOf("开头", "副歌", "副歌"), lines.map { it.text })
+    }
+
+    @Test
+    fun picksUnusedName() {
+        assertEquals("a.txt", uniqueName("a.txt", emptySet()))
+        assertEquals("a (2).txt", uniqueName("a.txt", setOf("a.txt", "a (1).txt")))
+        assertEquals(".env (1)", uniqueName(".env", setOf(".env")))
+    }
+
+    @Test
+    fun moveNeverOverwrites() {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse.Builder().code(201).build())
+            val client = WebDavClient(Account(server.url("/dav/").toString(), "u", "p"))
+            val source = DavEntry("a b.txt", server.url("/dav/a%20b.txt").toString(), false, null, null)
+            runBlocking { client.move(source, server.url("/dav/x/").toString()) }
+            val request = server.takeRequest()
+            assertEquals("MOVE", request.method)
+            assertEquals("F", request.headers["Overwrite"])
+            assertEquals(server.url("/dav/x/a%20b.txt").toString(), request.headers["Destination"])
+        }
     }
 }

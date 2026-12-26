@@ -26,6 +26,17 @@ val DavEntry.isAudio: Boolean
 /** 文件内容变化后缓存键随之变化，避免显示旧图。 */
 val DavEntry.cacheKey: String get() = "$url|$size|$modified"
 
+fun isValidName(name: String): Boolean = name.isNotBlank() && '/' !in name && name != "." && name != ".."
+
+/** 重名时得到 "name (1).ext"。 */
+fun uniqueName(name: String, taken: Set<String>): String {
+    if (name !in taken) return name
+    val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
+    return generateSequence(1) { it + 1 }
+        .map { "${name.substring(0, dot)} ($it)${name.substring(dot)}" }
+        .first { it !in taken }
+}
+
 /** 文件夹在前；数字按数值比较，让第 2 集排在第 10 集前面。 */
 object EntryOrder : Comparator<DavEntry> {
     private val chunk = Regex("\\d+|\\D+")

@@ -1,0 +1,174 @@
+package com.nlhaiuy.davnil.transfer
+
+import android.app.job.JobInfo
+import android.app.job.JobScheduler
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.Uri
+import android.provider.OpenableColumns
+import com.nlhaiuy.davnil.data.DavEntry
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+enum class Status { QUEUED, RUNNING, DONE, FAILED }
+
+data class Transfer(
+    val id: String = UUID.randomUUID().toString(),
+    val upload: Boolean,
+    val name: String,
+    /** 下载：远端文件地址；上传：目标目录地址。 */
+    val remote: String,
+    /** 上传：源文件；下载：开始后创建的目标文件。 */
+    val local: String? = null,
+    val total: Long = -1,
+    val done: Long = 0,
+    val status: Status = Status.QUEUED,
+    val error: String? = null,
+    /** 下载续传时校验远端文件是否变化。 */
+    val etag: String? = null,
+    /** 上传是否已经向服务器写过数据。 */
+    val started: Boolean = false,
+)
+
+/** 传输队列。只在主线程修改，持久化后应用被回收也不丢。 */
+class Transfers private constructor(private val context: Context) {
+    private val prefs = context.getSharedPreferences("transfers", Context.MODE_PRIVATE)
+    private val _items = MutableStateFlow(load())
+    val items = _items.asStateFlow()
+    private val _uploadsFinished = MutableStateFlow(0)
+    val uploadsFinished = _uploadsFinished.asStateFlow()
+
+    /** 正在运行的任务注册在这里，用于取消当前项。 */
+    internal var cancelRunning: ((String) -> Unit)? = null
+    internal var serviceRunning = false
+
+    fun download(entries: List<DavEntry>) = add(
+        entries.filter { !it.isDirectory }.map {
+            Transfer(upload = false, name = it.name, remote = it.url, total = it.size ?: -1)
+        }
+    )
+
+    fun upload(files: List<Uri>, directory: String) = add(
+        files.map { uri ->
+            // 应用重启后仍能读取源文件
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            var name = uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+            var size = -1L
+            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val n = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    val s = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (n >= 0) cursor.getString(n)?.let { name = it }
+                    if (s >= 0 && !cursor.isNull(s)) size = cursor.getLong(s)
+                }
+            }
+            Transfer(upload = true, name = name, remote = directory, local = uri.toString(), total = size)
+        }
+    )
+
+    private fun add(new: List<Transfer>) {
+        _items.update { it + new }
+        save()
+        schedule()
+    }
+
+    fun retry(id: String) {
+        change(id) { it.copy(status = Status.QUEUED, error = null) }
+        schedule()
+    }
+
+    fun remove(id: String) {
+        val item = find(id) ?: return
+        cancelRunning?.invoke(id)
+        _items.update { list -> list.filterNot { it.id == id } }
+        // 未下载完的文件不保留
+        if (!item.upload && item.status != Status.DONE) item.local?.let {
+            runCatching { context.contentResolver.delete(Uri.parse(it), null, null) }
+        }
+        save()
+    }
+
+    fun clearFinished() {
+        _items.update { list -> list.filterNot { it.status == Status.DONE } }
+        save()
+    }
+
+    fun clear() {
+        _items.value.forEach { remove(it.id) }
+        context.getSystemService(JobScheduler::class.java).cancel(JOB_ID)
+    }
+
+    fun find(id: String): Transfer? = _items.value.firstOrNull { it.id == id }
+
+    internal fun change(id: String, persist: Boolean = true, change: (Transfer) -> Transfer) {
+        _items.update { list -> list.map { if (it.id == id) change(it) else it } }
+        if (persist) save()
+    }
+
+    internal fun uploadFinished() = _uploadsFinished.update { it + 1 }
+
+    /** 用户发起的数据传输任务，只能在应用处于前台时安排。 */
+    fun schedule() {
+        // 同一 ID 重复安排会打断正在运行的任务
+        if (serviceRunning || _items.value.none { it.status == Status.QUEUED }) return
+        val network = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
+        val bytes = _items.value.filter { it.status == Status.QUEUED }.sumOf { it.total.coerceAtLeast(0) }
+        val job = JobInfo.Builder(JOB_ID, ComponentName(context, TransferService::class.java))
+            .setUserInitiated(true)
+            .setRequiredNetwork(network)
+            .setEstimatedNetworkBytes(bytes, bytes)
+            .build()
+        context.getSystemService(JobScheduler::class.java).schedule(job)
+    }
+
+    private fun save() {
+        val array = JSONArray()
+        _items.value.forEach {
+            array.put(
+                JSONObject()
+                    .put("id", it.id).put("upload", it.upload).put("name", it.name).put("remote", it.remote)
+                    .put("local", it.local).put("total", it.total).put("done", it.done)
+                    .put("status", it.status.name).put("error", it.error).put("etag", it.etag)
+                    .put("started", it.started)
+            )
+        }
+        prefs.edit().putString("items", array.toString()).apply()
+    }
+
+    private fun load(): List<Transfer> = runCatching {
+        val array = JSONArray(prefs.getString("items", "[]"))
+        (0 until array.length()).map { i ->
+            val o = array.getJSONObject(i)
+            fun text(key: String) = if (o.has(key)) o.getString(key) else null
+            val status = Status.valueOf(o.getString("status"))
+            Transfer(
+                id = o.getString("id"), upload = o.getBoolean("upload"), name = o.getString("name"),
+                remote = o.getString("remote"), local = text("local"), total = o.getLong("total"),
+                done = o.getLong("done"),
+                // 上次运行中被中断的任务重新排队
+                status = if (status == Status.RUNNING) Status.QUEUED else status,
+                error = text("error"), etag = text("etag"), started = o.getBoolean("started"),
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    companion object {
+        private const val JOB_ID = 1
+
+        @Volatile
+        private var instance: Transfers? = null
+
+        fun get(context: Context): Transfers = instance ?: synchronized(this) {
+            instance ?: Transfers(context.applicationContext).also { instance = it }
+        }
+    }
+}

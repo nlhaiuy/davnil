@@ -1,0 +1,290 @@
+package com.nlhaiuy.davnil.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.nlhaiuy.davnil.AppModel
+import com.nlhaiuy.davnil.data.DavEntry
+import com.nlhaiuy.davnil.data.WebDavClient
+import com.nlhaiuy.davnil.data.isValidName
+import com.nlhaiuy.davnil.transfer.Transfers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+private sealed interface FileDialog {
+    data object NewFolder : FileDialog
+    data class Rename(val entry: DavEntry) : FileDialog
+    data class Delete(val entries: List<DavEntry>) : FileDialog
+    data class PickTarget(val entries: List<DavEntry>, val copy: Boolean) : FileDialog
+}
+
+class FileActions internal constructor(
+    val newFolder: () -> Unit,
+    val upload: () -> Unit,
+    val download: (List<DavEntry>) -> Unit,
+    val rename: (DavEntry) -> Unit,
+    val move: (List<DavEntry>) -> Unit,
+    val copy: (List<DavEntry>) -> Unit,
+    val delete: (List<DavEntry>) -> Unit,
+)
+
+/** 文件操作及其对话框。onDone 在云端内容变化后调用。 */
+@Composable
+fun rememberFileActions(
+    model: AppModel,
+    client: WebDavClient,
+    directory: String,
+    transfers: Transfers,
+    snackbar: SnackbarHostState,
+    onDone: suspend () -> Unit,
+): FileActions {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var dialog by remember { mutableStateOf<FileDialog?>(null) }
+    var busy by remember { mutableStateOf<String?>(null) }
+
+    // 通知权限只影响能否看到进度，拒绝也照常传输
+    val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    fun askNotification() {
+        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notify.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files ->
+        if (files.isNotEmpty()) {
+            transfers.upload(files, directory)
+            scope.launch { snackbar.showSnackbar("已加入上传队列") }
+            askNotification()
+        }
+    }
+
+    /** 逐项执行，单项失败不影响其余项。 */
+    fun <T> perform(label: String, targets: List<T>, action: suspend (T) -> Unit) {
+        dialog = null
+        if (busy != null) return
+        busy = label
+        scope.launch {
+            var failed = 0
+            var reason = ""
+            for (target in targets) {
+                try {
+                    action(target)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failed++
+                    reason = describe(e)
+                }
+            }
+            busy = null
+            onDone()
+            snackbar.showSnackbar(if (failed == 0) "${label}完成" else "$failed 项${label}失败：$reason")
+        }
+    }
+
+    when (val current = dialog) {
+        null -> Unit
+        FileDialog.NewFolder -> NameDialog("新建文件夹", "", { dialog = null }) { name ->
+            perform("新建", listOf(name)) { client.createFolder(directory, it) }
+        }
+        is FileDialog.Rename -> NameDialog("重命名", current.entry.name, { dialog = null }) { name ->
+            perform("重命名", listOf(current.entry)) {
+                if (name != it.name) {
+                    client.move(it, directory, name)
+                    if (it.isDirectory) model.forget(it.url)
+                }
+            }
+        }
+        is FileDialog.Delete -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text("删除 ${current.entries.size} 项？") },
+            text = {
+                Text(
+                    current.entries.take(5).joinToString("\n") { it.name } +
+                        (if (current.entries.size > 5) "\n…" else "") +
+                        "\n\n将从云盘删除，文件夹内的内容一起删除，本应用无法恢复。"
+                )
+            },
+            confirmButton = {
+                TextButton({
+                    perform("删除", current.entries) {
+                        client.delete(it.url)
+                        if (it.isDirectory) model.forget(it.url)
+                    }
+                }) { Text("删除") }
+            },
+            dismissButton = { TextButton({ dialog = null }) { Text("取消") } },
+        )
+        is FileDialog.PickTarget -> FolderPicker(model, client, directory, current, { dialog = null }) { target ->
+            val label = if (current.copy) "复制" else "移动"
+            perform(label, current.entries) {
+                if (current.copy) {
+                    client.copy(it, target)
+                } else {
+                    client.move(it, target)
+                    if (it.isDirectory) model.forget(it.url)
+                }
+                model.forget(target)
+            }
+        }
+    }
+    busy?.let {
+        AlertDialog(onDismissRequest = {}, confirmButton = {}, text = { Text("正在$it…") })
+    }
+
+    return FileActions(
+        newFolder = { dialog = FileDialog.NewFolder },
+        upload = { picker.launch(arrayOf("*/*")) },
+        download = { entries ->
+            val files = entries.filter { !it.isDirectory }
+            transfers.download(files)
+            scope.launch {
+                snackbar.showSnackbar(
+                    if (files.size == entries.size) "已加入下载队列" else "暂不支持下载文件夹，只加入了 ${files.size} 个文件"
+                )
+            }
+            if (files.isNotEmpty()) askNotification()
+            scope.launch { onDone() }
+        },
+        rename = { dialog = FileDialog.Rename(it) },
+        move = { dialog = FileDialog.PickTarget(it, copy = false) },
+        copy = { dialog = FileDialog.PickTarget(it, copy = true) },
+        delete = { dialog = FileDialog.Delete(it) },
+    )
+}
+
+@Composable
+private fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+    var name by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { OutlinedTextField(name, { name = it }, label = { Text("名称") }, singleLine = true) },
+        confirmButton = { TextButton({ onConfirm(name) }, enabled = isValidName(name)) { Text("确定") } },
+        dismissButton = { TextButton(onDismiss) { Text("取消") } },
+    )
+}
+
+@Composable
+private fun FolderPicker(
+    model: AppModel,
+    client: WebDavClient,
+    source: String,
+    request: FileDialog.PickTarget,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit,
+) {
+    val root = client.root.toString()
+    var path by remember { mutableStateOf(listOf(root)) }
+    val current = path.last()
+    var folders by remember { mutableStateOf<List<DavEntry>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(current) {
+        folders = null
+        error = null
+        try {
+            folders = model.refresh(client, current).filter { it.isDirectory }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = describe(e)
+        }
+    }
+    // 不能放进自己内部
+    val selectedUrls = request.entries.map { it.url }
+    val allowed = current.trimEnd('/') != source.trimEnd('/') &&
+        request.entries.none { it.isDirectory && current.startsWith(it.url.trimEnd('/') + "/") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (request.copy) "复制到" else "移动到") },
+        text = {
+            Column {
+                if (path.size > 1) TextButton({ path = path.dropLast(1) }) { Text("返回上一级") }
+                error?.let { Text(it) }
+                if (folders == null && error == null) Text("加载中…")
+                if (folders?.isEmpty() == true) Text("没有子文件夹")
+                LazyColumn(Modifier.height(320.dp)) {
+                    items(folders.orEmpty().filter { it.url !in selectedUrls }, key = { it.url }) { folder ->
+                        ListItem(
+                            headlineContent = { Text(folder.name) },
+                            modifier = Modifier.clickable { path = path + folder.url },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton({ onPick(current) }, enabled = allowed && folders != null) { Text("放到这里") }
+        },
+        dismissButton = { TextButton(onDismiss) { Text("取消") } },
+    )
+}
+
+@Composable
+fun NewMenu(actions: FileActions) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton({ open = true }) { Text("新建") }
+        DropdownMenu(open, { open = false }) {
+            DropdownMenuItem(text = { Text("新建文件夹") }, onClick = { open = false; actions.newFolder() })
+            DropdownMenuItem(text = { Text("上传文件") }, onClick = { open = false; actions.upload() })
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SelectionBar(selected: List<DavEntry>, actions: FileActions, onSelectAll: () -> Unit, onClose: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    TopAppBar(
+        title = { Text("已选 ${selected.size} 项") },
+        navigationIcon = { TextButton(onClose) { Text("取消") } },
+        actions = {
+            TextButton(onSelectAll) { Text("全选") }
+            TextButton({ actions.delete(selected) }, enabled = selected.isNotEmpty()) { Text("删除") }
+            Box {
+                TextButton({ open = true }, enabled = selected.isNotEmpty()) { Text("操作") }
+                DropdownMenu(open, { open = false }) {
+                    fun run(action: () -> Unit) {
+                        open = false
+                        action()
+                    }
+                    DropdownMenuItem(text = { Text("下载") }, onClick = { run { actions.download(selected) } })
+                    DropdownMenuItem(text = { Text("移动") }, onClick = { run { actions.move(selected) } })
+                    DropdownMenuItem(text = { Text("复制") }, onClick = { run { actions.copy(selected) } })
+                    if (selected.size == 1) {
+                        DropdownMenuItem(text = { Text("重命名") }, onClick = { run { actions.rename(selected[0]) } })
+                    }
+                }
+            }
+        },
+    )
+}

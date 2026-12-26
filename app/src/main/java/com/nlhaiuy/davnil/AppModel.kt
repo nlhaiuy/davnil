@@ -13,6 +13,7 @@ import com.nlhaiuy.davnil.data.Account
 import com.nlhaiuy.davnil.data.CredentialStore
 import com.nlhaiuy.davnil.data.DavEntry
 import com.nlhaiuy.davnil.data.WebDavClient
+import com.nlhaiuy.davnil.transfer.Transfers
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -71,6 +72,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun logout() {
+        Transfers.get(getApplication()).clear()
         store.clear()
         positions.edit().clear().apply()
         listings.clear()
@@ -84,6 +86,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun refresh(client: WebDavClient, directory: String): List<DavEntry> =
         client.list(directory).also { listings[directory] = it }
+
+    /** 移动、删除后丢弃该目录及子目录的缓存。 */
+    fun forget(directory: String) {
+        listings.keys.removeAll { it.startsWith(directory) }
+    }
 
     fun position(url: String): Double = positions.getFloat(url, 0f).toDouble()
 

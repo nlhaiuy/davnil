@@ -52,6 +52,43 @@ class WebDavClient(val account: Account) {
         }
     }
 
+    /** 新建文件夹；同名已存在时服务器返回 405。 */
+    suspend fun createFolder(parent: String, name: String) =
+        write(request(child(parent, name, directory = true)).method("MKCOL", null).build(), 201)
+
+    /** 删除文件夹会连同内容一起删除。207 表示部分失败，按失败处理。 */
+    suspend fun delete(url: String) = write(request(url.toHttpUrl()).delete().build(), 200, 204)
+
+    suspend fun move(source: DavEntry, directory: String, name: String = source.name) =
+        transfer("MOVE", source, directory, name)
+
+    suspend fun copy(source: DavEntry, directory: String) = transfer("COPY", source, directory, source.name)
+
+    private suspend fun transfer(method: String, source: DavEntry, directory: String, name: String) {
+        val target = child(directory, name, source.isDirectory)
+        write(
+            request(source.url.toHttpUrl())
+                .method(method, null)
+                .header("Destination", target.toString())
+                // 永不覆盖目标处的同名文件
+                .header("Overwrite", "F")
+                .build(),
+            201, 204,
+        )
+    }
+
+    private suspend fun write(request: Request, vararg success: Int) = withContext(Dispatchers.IO) {
+        http.newCall(request).execute().use { response ->
+            if (response.code !in success) throw HttpStatusException(response.code)
+        }
+    }
+
+    fun child(parent: String, name: String, directory: Boolean = false): HttpUrl {
+        require(isValidName(name)) { "名称不能为空，也不能包含 /" }
+        val base = parent.trimEnd('/').plus("/").toHttpUrl()
+        return base.newBuilder().addPathSegment(name).apply { if (directory) addPathSegment("") }.build()
+    }
+
     suspend fun bytes(url: String, limit: Long): ByteArray = withContext(Dispatchers.IO) {
         http.newCall(request(url.toHttpUrl()).build()).execute().use { response ->
             if (!response.isSuccessful) throw HttpStatusException(response.code)

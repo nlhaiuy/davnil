@@ -40,6 +40,9 @@ data class Photo(val directory: String, val url: String) : NavKey
 @Serializable
 data object NowPlaying : NavKey
 
+@Serializable
+data object TransferList : NavKey
+
 @Composable
 fun DavnilApp() {
     val context = LocalContext.current
@@ -93,6 +96,7 @@ private fun Navigation(model: AppModel, client: WebDavClient) {
                     onOpen = { next -> if (backStack.lastOrNull() == key) backStack.add(next) },
                 )
             }
+            entry<TransferList> { TransferScreen(::back) }
             entry<NowPlaying> { MusicScreen(model, client, ::back) }
             entry<Photo> { key -> ImageScreen(model, client, key, ::back) }
             entry<Play> { key -> PlayerScreen(model, client, key, ::back) }

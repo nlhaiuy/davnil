@@ -5,7 +5,9 @@ import android.net.ConnectivityManager
 import android.net.Uri
 import android.provider.Settings
 import android.text.format.Formatter
-import androidx.compose.foundation.clickable
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -28,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -38,18 +41,21 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.CachePolicy
@@ -61,6 +67,7 @@ import com.nlhaiuy.davnil.data.WebDavClient
 import com.nlhaiuy.davnil.data.cacheKey
 import com.nlhaiuy.davnil.data.isAudio
 import com.nlhaiuy.davnil.data.isImage
+import com.nlhaiuy.davnil.transfer.Transfers
 import com.nlhaiuy.davnil.data.isVideo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -79,6 +86,7 @@ fun BrowserScreen(
     var refreshing by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     // 先显示缓存，再在后台刷新
     suspend fun refresh() {
@@ -95,6 +103,28 @@ fun BrowserScreen(
     }
     LaunchedEffect(key) { refresh() }
 
+    // 多选状态，按 URL 记录
+    var selection by remember { mutableStateOf(emptySet<String>()) }
+    val selected = entries.orEmpty().filter { it.url in selection }
+    BackHandler(selection.isNotEmpty()) { selection = emptySet() }
+    fun toggle(entry: DavEntry) {
+        selection = if (entry.url in selection) selection - entry.url else selection + entry.url
+    }
+    val transfers = remember { Transfers.get(context.applicationContext) }
+    // 有上传完成时刷新当前目录
+    val uploads by transfers.uploadsFinished.collectAsStateWithLifecycle()
+    var seenUploads by remember { mutableIntStateOf(uploads) }
+    LaunchedEffect(uploads) {
+        if (uploads != seenUploads) {
+            seenUploads = uploads
+            refresh()
+        }
+    }
+    val actions = rememberFileActions(model, client, key.directory, transfers, snackbar) {
+        selection = emptySet()
+        refresh()
+    }
+
     var grid by remember { mutableStateOf(model.gridView) }
     var metered by remember { mutableStateOf(model.meteredThumbnails) }
     var menu by remember { mutableStateOf(false) }
@@ -104,7 +134,6 @@ fun BrowserScreen(
         metered = model.meteredThumbnails
         onPauseOrDispose {}
     }
-    val context = LocalContext.current
     val loader = remember(client) { model.imageLoader(client) }
     val allowNetwork = remember(metered, entries) {
         metered || !context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
@@ -112,6 +141,7 @@ fun BrowserScreen(
     val music = LocalMusic.current
     fun open(entry: DavEntry) {
         when {
+            selection.isNotEmpty() -> toggle(entry)
             entry.isDirectory -> onOpen(Browse(entry.url, entry.name))
             entry.isVideo -> onOpen(Play(key.directory, entry.url, entry.name))
             entry.isImage -> onOpen(Photo(key.directory, entry.url))
@@ -126,7 +156,12 @@ fun BrowserScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            if (selection.isNotEmpty()) SelectionBar(
+                selected = selected,
+                actions = actions,
+                onSelectAll = { selection = entries.orEmpty().map { it.url }.toSet() },
+                onClose = { selection = emptySet() },
+            ) else TopAppBar(
                 title = { Text(key.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     if (canGoBack) IconButton(onBack) {
@@ -134,6 +169,8 @@ fun BrowserScreen(
                     }
                 },
                 actions = {
+                    TextButton({ onOpen(TransferList) }) { Text("传输") }
+                    NewMenu(actions)
                     TextButton({
                         grid = !grid
                         model.gridView = grid
@@ -184,7 +221,9 @@ fun BrowserScreen(
                     contentPadding = PaddingValues(4.dp),
                 ) {
                     gridItems(list.orEmpty(), key = { it.url }) { entry ->
-                        Column(Modifier.clickable { open(entry) }.padding(4.dp)) {
+                        Column(
+                            Modifier.selectable(entry.url in selection, { open(entry) }, { toggle(entry) }).padding(4.dp)
+                        ) {
                             Thumbnail(entry, loader, allowNetwork, Modifier.fillMaxWidth().aspectRatio(1f))
                             Text(
                                 entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -196,7 +235,7 @@ fun BrowserScreen(
             } else {
                 LazyColumn(Modifier.fillMaxSize(), state = listState) {
                     items(list.orEmpty(), key = { it.url }) { entry ->
-                        EntryRow(entry, loader, allowNetwork) { open(entry) }
+                        EntryRow(entry, loader, allowNetwork, entry.url in selection, { open(entry) }, { toggle(entry) })
                     }
                 }
             }
@@ -206,17 +245,31 @@ fun BrowserScreen(
 }
 
 @Composable
-private fun EntryRow(entry: DavEntry, loader: ImageLoader, allowNetwork: Boolean, onClick: () -> Unit) {
+private fun EntryRow(
+    entry: DavEntry,
+    loader: ImageLoader,
+    allowNetwork: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
     val context = LocalContext.current
     ListItem(
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         headlineContent = { Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         supportingContent = entry.size?.takeIf { !entry.isDirectory }?.let { size ->
             { Text(Formatter.formatShortFileSize(context, size)) }
         },
         leadingContent = { Thumbnail(entry, loader, allowNetwork, Modifier.size(48.dp)) },
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier.selectable(selected, onClick, onLongClick),
     )
 }
+
+/** 单击打开，长按多选；选中项加底色。 */
+@Composable
+private fun Modifier.selectable(selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit): Modifier =
+    combinedClickable(onClick = onClick, onLongClick = onLongClick)
+        .then(if (selected) Modifier.background(MaterialTheme.colorScheme.secondaryContainer) else Modifier)
 
 /** 图片显示缩略图；未加载出来时显示类型图标。只有可见项会发起请求。 */
 @Composable
