@@ -1,5 +1,6 @@
 package com.nlhaiuy.davnil
 
+import com.nlhaiuy.davnil.player.AudioCache
 import com.nlhaiuy.davnil.data.ListingStore
 import com.nlhaiuy.davnil.data.Places
 import android.app.Application
@@ -172,6 +173,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         discardShared()
         Transfers.get(getApplication()).clear()
         store.clear()
+        val app = getApplication<Application>()
+        listOf("queue", "folders").forEach { app.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().apply() }
+        viewModelScope.launch(Dispatchers.IO) { AudioCache.clear(app) }
         positions.edit().clear().apply()
         listings.clear()
         disk.clear()
@@ -210,11 +214,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** 已观看比例，没有记录时为 null。 */
     fun progress(url: String): Float? = positions.getFloat("progress:$url", -1f).takeIf { it >= 0 }
 
+    fun watched(url: String): Boolean = positions.getBoolean("watched:$url", false)
+
     fun savePosition(url: String, position: Double, duration: Double) {
         if (duration <= 0) return
         // 快看完或刚开头时不记录
         val keep = position > 10 && position < duration - 30
         positions.edit().apply {
+            if (position >= duration - 30) putBoolean("watched:$url", true)
             if (keep) putFloat(url, position.toFloat()) else remove(url)
             if (keep) putFloat("progress:$url", (position / duration).toFloat()) else remove("progress:$url")
         }.apply()

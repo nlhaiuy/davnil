@@ -83,13 +83,16 @@ class TransferService : JobService() {
         scope?.cancel()
         finish()
         val byUser = params.stopReason == JobParameters.STOP_REASON_USER
+        // 应用自己取消（切换网络条件）时稍后按新条件重排
+        val byApp = params.stopReason == JobParameters.STOP_REASON_CANCELLED_BY_APP
         transfers.items.value.filter { it.status == Status.RUNNING }.forEach { item ->
             transfers.change(item.id) {
                 if (byUser) it.copy(status = Status.FAILED, error = "已停止")
                 else it.copy(status = Status.QUEUED)
             }
         }
-        return !byUser
+        if (byApp) mainExecutor.execute { transfers.schedule() }
+        return !byUser && !byApp
     }
 
     private fun finish() {

@@ -52,6 +52,15 @@ class Transfers private constructor(private val context: Context) {
     internal var cancelRunning: ((String) -> Unit)? = null
     internal var serviceRunning = false
 
+    var wifiOnly: Boolean
+        get() = prefs.getBoolean("wifiOnly", false)
+        set(value) {
+            prefs.edit().putBoolean("wifiOnly", value).apply()
+            // 按新的网络条件重新安排
+            context.getSystemService(JobScheduler::class.java).cancel(JOB_ID)
+            if (!serviceRunning) schedule()
+        }
+
     fun download(entries: List<DavEntry>) = add(
         entries.filter { !it.isDirectory }.map {
             Transfer(upload = false, name = it.name, remote = it.url, total = it.size ?: -1)
@@ -141,7 +150,9 @@ class Transfers private constructor(private val context: Context) {
     fun schedule() {
         // 同一 ID 重复安排会打断正在运行的任务
         if (serviceRunning || _items.value.none { it.status == Status.QUEUED }) return
-        val network = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
+        val network = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .apply { if (wifiOnly) addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
+            .build()
         val bytes = _items.value.filter { it.status == Status.QUEUED }.sumOf { it.total.coerceAtLeast(0) }
         val job = JobInfo.Builder(JOB_ID, ComponentName(context, TransferService::class.java))
             .setUserInitiated(true)

@@ -57,6 +57,9 @@ fun TransferScreen() {
         },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
+            if (transfers.wifiOnly && items.any { it.status == Status.QUEUED }) {
+                Text("仅在 Wi-Fi 下传输，可在设置中更改", Modifier.align(Alignment.BottomCenter).padding(16.dp))
+            }
             if (items.isEmpty()) Text("没有传输任务", Modifier.align(Alignment.Center))
             LazyColumn(Modifier.fillMaxSize()) {
                 val (done, active) = items.asReversed().partition { it.status == Status.DONE }

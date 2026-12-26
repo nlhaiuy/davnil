@@ -1,5 +1,8 @@
 package com.nlhaiuy.davnil.player
 
+import androidx.media3.datasource.cache.CacheDataSource
+import android.os.SystemClock
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -39,7 +42,15 @@ class PlaybackService : MediaSessionService() {
             checkNotNull(client) { "未登录" }.authorizedHttp.newCall(request)
         }
         val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(OkHttpDataSource.Factory(calls)))
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(this).setDataSourceFactory(
+                    // 缓存里有的部分直接读本机，离线也能播
+                    CacheDataSource.Factory()
+                        .setCache(AudioCache.get(this))
+                        .setUpstreamDataSourceFactory(OkHttpDataSource.Factory(calls))
+                        .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                )
+            )
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -53,6 +64,21 @@ class PlaybackService : MediaSessionService() {
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) =
                 Diagnostics.record("音乐", "${error.errorCodeName}: ${error.cause}")
+        })
+        scope.launch {
+            SleepTimer.state.collectLatest { sleep ->
+                player.pauseAtEndOfMediaItems = sleep is Sleep.EndOfTrack
+                if (sleep is Sleep.At) {
+                    delay(sleep.time - SystemClock.elapsedRealtime())
+                    player.pause()
+                    SleepTimer.cancel()
+                }
+            }
+        }
+        player.addListener(object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) SleepTimer.cancel()
+            }
         })
         val queue = QueueStore(this)
         queue.restore(player)

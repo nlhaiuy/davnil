@@ -1,5 +1,6 @@
 package com.nlhaiuy.davnil.ui
 
+import com.nlhaiuy.davnil.player.FolderPreferences
 import com.nlhaiuy.davnil.data.Place
 import android.app.Activity
 import android.content.BroadcastReceiver
@@ -128,6 +129,15 @@ private fun PlayerContent(
         if (index >= 0) videos.getOrNull(index + 1) else null
     }
     var countdown by remember { mutableStateOf<Int?>(null) }
+    val preferences = remember { FolderPreferences(context, key.directory) }
+    var applied by remember { mutableStateOf(false) }
+    LaunchedEffect(state.loaded, state.tracks) {
+        // 等轨道列表就绪后应用一次
+        if (!applied && state.loaded && state.tracks.isNotEmpty()) {
+            applied = true
+            preferences.apply(player, state.tracks)
+        }
+    }
 
     LaunchedEffect(state.loaded) {
         if (state.loaded) model.places.addRecentVideo(Place(key.url, key.title, key.directory))
@@ -371,7 +381,7 @@ private fun PlayerContent(
                 }
             }
         }
-        panel?.let { PlayerPanel(it, state, player) { panel = null } }
+        panel?.let { PlayerPanel(it, state, player, preferences) { panel = null } }
 
         val left = countdown
         if (left != null && next != null && !locked) {
@@ -427,7 +437,13 @@ private fun BoxScope.HudOverlay(hud: Hud) {
 
 /** 画面内的选项面板：横屏靠右，竖屏靠底，不打断全屏。 */
 @Composable
-private fun BoxScope.PlayerPanel(panel: Panel, state: PlaybackState, player: MpvPlayer, onClose: () -> Unit) {
+private fun BoxScope.PlayerPanel(
+    panel: Panel,
+    state: PlaybackState,
+    player: MpvPlayer,
+    preferences: FolderPreferences,
+    onClose: () -> Unit,
+) {
     BackHandler(onBack = onClose)
     Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onClose() } })
     val wide = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -465,13 +481,17 @@ private fun BoxScope.PlayerPanel(panel: Panel, state: PlaybackState, player: Mpv
             Panel.SPEED -> {
                 title("倍速")
                 for (speed in listOf(0.5, 0.75, 1.0, 1.25, 1.5, 2.0)) {
-                    option("${speed}x", state.speed == speed) { player.setSpeed(speed); onClose() }
+                    option("${speed}x", state.speed == speed) { player.setSpeed(speed); preferences.speed = speed.toFloat(); onClose() }
                 }
             }
             Panel.AUDIO -> {
                 title("音轨")
                 for (track in state.tracks.filter { it.type == "audio" }) {
-                    option(track.label, track.selected) { player.selectTrack("audio", track.id); onClose() }
+                    option(track.label, track.selected) {
+                        player.selectTrack("audio", track.id)
+                        preferences.setTrack("audio", track.id)
+                        onClose()
+                    }
                 }
             }
             Panel.SUBTITLE -> {
@@ -481,9 +501,15 @@ private fun BoxScope.PlayerPanel(panel: Panel, state: PlaybackState, player: Mpv
                 var position by remember { mutableIntStateOf(style.position) }
                 var delayed by remember { mutableStateOf(player.subtitleDelay()) }
                 title("字幕")
-                option("关闭", tracks.none { it.selected }) { player.selectTrack("sub", null) }
+                option("关闭", tracks.none { it.selected }) {
+                    player.selectTrack("sub", null)
+                    preferences.setTrack("sub", null)
+                }
                 for (track in tracks) {
-                    option(track.label, track.selected) { player.selectTrack("sub", track.id) }
+                    option(track.label, track.selected) {
+                        player.selectTrack("sub", track.id)
+                        preferences.setTrack("sub", track.id)
+                    }
                 }
                 title("调整")
                 stepper("字号", "${(scale * 100).roundToInt()}%") {

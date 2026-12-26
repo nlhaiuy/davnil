@@ -357,11 +357,13 @@ fun BrowserScreen(
                         val progress = remember(entry.url, resumes) {
                             if (entry.isVideo) model.progress(entry.url) else null
                         }
+                        val watched = remember(entry.url, resumes) { entry.isVideo && model.watched(entry.url) }
                         EntryRow(
                             entry, loader, allowNetwork,
                             selected = entry.url in selection,
                             playing = music?.state?.url == entry.url,
                             progress = progress,
+                            watched = watched,
                             onClick = { open(entry) },
                             onLongClick = { toggle(entry) },
                         ) {
@@ -451,6 +453,7 @@ private fun EntryRow(
     selected: Boolean,
     playing: Boolean,
     progress: Float?,
+    watched: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     trailing: @Composable () -> Unit,
@@ -459,6 +462,7 @@ private fun EntryRow(
     val details = listOfNotNull(
         entry.size?.takeIf { !entry.isDirectory }?.let { Formatter.formatShortFileSize(context, it) },
         entry.modifiedDay,
+        "已看".takeIf { watched },
     ).joinToString(" · ")
     ListItem(
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),

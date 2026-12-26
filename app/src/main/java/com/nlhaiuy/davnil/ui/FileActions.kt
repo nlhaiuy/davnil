@@ -1,5 +1,6 @@
 package com.nlhaiuy.davnil.ui
 
+import androidx.activity.result.PickVisualMediaRequest
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -65,6 +66,7 @@ private sealed interface FileDialog {
 class FileActions internal constructor(
     val newFolder: () -> Unit,
     val upload: () -> Unit,
+    val uploadMedia: () -> Unit,
     val download: (List<DavEntry>) -> Unit,
     val rename: (DavEntry) -> Unit,
     val move: (List<DavEntry>) -> Unit,
@@ -95,6 +97,14 @@ fun rememberFileActions(
         }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files ->
+        if (files.isNotEmpty()) {
+            transfers.upload(files, directory)
+            scope.launch { snackbar.showSnackbar("已加入上传队列") }
+            askNotification()
+        }
+    }
+
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { files ->
         if (files.isNotEmpty()) {
             transfers.upload(files, directory)
             scope.launch { snackbar.showSnackbar("已加入上传队列") }
@@ -182,6 +192,9 @@ fun rememberFileActions(
     return FileActions(
         newFolder = { dialog = FileDialog.NewFolder },
         upload = { picker.launch(arrayOf("*/*")) },
+        uploadMedia = {
+            gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+        },
         download = { entries ->
             askNotification()
             perform("加入下载队列", entries) { entry ->
@@ -299,6 +312,7 @@ fun NewMenu(actions: FileActions) {
         IconButton({ open = true }) { Icon(painterResource(R.drawable.ic_add), "新建或上传") }
         DropdownMenu(open, { open = false }) {
             DropdownMenuItem(text = { Text("新建文件夹") }, onClick = { open = false; actions.newFolder() })
+            DropdownMenuItem(text = { Text("上传照片和视频") }, onClick = { open = false; actions.uploadMedia() })
             DropdownMenuItem(text = { Text("上传文件") }, onClick = { open = false; actions.upload() })
         }
     }

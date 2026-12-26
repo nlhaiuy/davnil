@@ -1,5 +1,11 @@
 package com.nlhaiuy.davnil.ui
 
+import android.os.SystemClock
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nlhaiuy.davnil.player.Sleep
+import com.nlhaiuy.davnil.player.SleepTimer
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.aspectRatio
@@ -154,6 +160,38 @@ fun MusicScreen(model: AppModel, client: WebDavClient, onBack: () -> Unit) {
             TopAppBar(
                 title = { Text("正在播放") },
                 actions = {
+                    val sleep by SleepTimer.state.collectAsStateWithLifecycle()
+                    var sleepMenu by remember { mutableStateOf(false) }
+                    Box {
+                        TextButton({ sleepMenu = true }) {
+                            Text(
+                                when (val value = sleep) {
+                                    null -> "定时"
+                                    Sleep.EndOfTrack -> "本曲后停"
+                                    is Sleep.At -> {
+                                        val minutes = (value.time - SystemClock.elapsedRealtime()) / 60_000 + 1
+                                        "$minutes 分后停"
+                                    }
+                                }
+                            )
+                        }
+                        DropdownMenu(sleepMenu, { sleepMenu = false }) {
+                            for (minutes in listOf(15, 30, 60)) {
+                                DropdownMenuItem(
+                                    text = { Text("$minutes 分钟后") },
+                                    onClick = { SleepTimer.after(minutes); sleepMenu = false },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("播完本曲") },
+                                onClick = { SleepTimer.endOfTrack(); sleepMenu = false },
+                            )
+                            if (sleep != null) DropdownMenuItem(
+                                text = { Text("取消定时") },
+                                onClick = { SleepTimer.cancel(); sleepMenu = false },
+                            )
+                        }
+                    }
                     IconButton({ queueOpen = true }) {
                         Icon(painterResource(R.drawable.ic_queue), "播放列表")
                     }

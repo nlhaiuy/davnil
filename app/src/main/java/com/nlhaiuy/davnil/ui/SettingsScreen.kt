@@ -1,5 +1,9 @@
 package com.nlhaiuy.davnil.ui
 
+import com.nlhaiuy.davnil.player.AudioCache
+import com.nlhaiuy.davnil.transfer.Transfers
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.nlhaiuy.davnil.data.Update
 import com.nlhaiuy.davnil.data.Updater
 import kotlinx.coroutines.CancellationException
@@ -63,6 +67,11 @@ fun SettingsScreen(model: AppModel, client: WebDavClient) {
     LaunchedEffect(Unit) { cache = model.cacheSize() }
     var update by remember { mutableStateOf<Update?>(null) }
     var updateStatus by remember { mutableStateOf("当前版本 ${Updater.installedVersion(context)}") }
+    val transfers = remember { Transfers.get(context.applicationContext) }
+    var wifiOnly by remember { mutableStateOf(transfers.wifiOnly) }
+    var audioLimit by remember { mutableLongStateOf(AudioCache.limitMb(context)) }
+    var audioSize by remember { mutableLongStateOf(-1L) }
+    LaunchedEffect(Unit) { audioSize = withContext(Dispatchers.IO) { AudioCache.size(context) } }
     var log by remember { mutableStateOf<String?>(null) }
     val clipboard = remember { context.getSystemService(ClipboardManager::class.java) }
 
@@ -88,6 +97,15 @@ fun SettingsScreen(model: AppModel, client: WebDavClient) {
                     Switch(metered, {
                         metered = it
                         model.meteredThumbnails = it
+                    })
+                },
+            )
+            ListItem(
+                headlineContent = { Text("仅在 Wi-Fi 下上传下载") },
+                trailingContent = {
+                    Switch(wifiOnly, {
+                        wifiOnly = it
+                        transfers.wifiOnly = it
                     })
                 },
             )
@@ -135,6 +153,34 @@ fun SettingsScreen(model: AppModel, client: WebDavClient) {
                 headlineContent = { Text("错误日志") },
                 supportingContent = { Text("闪退或出错后，在这里复制内容") },
                 modifier = Modifier.clickable { log = Diagnostics.read() },
+            )
+            ListItem(
+                headlineContent = { Text("歌曲缓存") },
+                supportingContent = {
+                    Text(if (audioSize < 0) "计算中…" else "已用 ${Formatter.formatShortFileSize(context, audioSize)}")
+                },
+                trailingContent = {
+                    TextButton({
+                        scope.launch {
+                            audioSize = withContext(Dispatchers.IO) {
+                                AudioCache.clear(context)
+                                AudioCache.size(context)
+                            }
+                        }
+                    }, enabled = audioSize > 0) { Text("清除") }
+                },
+            )
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (limit in AudioCache.LIMITS) {
+                    FilterChip(audioLimit == limit, {
+                        AudioCache.setLimitMb(context, limit)
+                        audioLimit = limit
+                    }, { Text(if (limit < 1024) "$limit MB" else "${limit / 1024} GB") })
+                }
+            }
+            Text(
+                "缓存上限在应用下次启动后生效", style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 16.dp),
             )
             ListItem(
                 headlineContent = { Text("后台运行") },

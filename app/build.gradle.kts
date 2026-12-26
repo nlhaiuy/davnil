@@ -56,6 +56,7 @@ dependencies {
     implementation("dev.jdtech.mpv:libmpv:1.1.0")
     implementation("androidx.media3:media3-exoplayer:1.11.2")
     implementation("androidx.media3:media3-session:1.11.2")
+    implementation("androidx.media3:media3-database:1.11.2")
     implementation("androidx.media3:media3-datasource-okhttp:1.11.2")
     implementation("io.coil-kt.coil3:coil-compose:3.7.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
