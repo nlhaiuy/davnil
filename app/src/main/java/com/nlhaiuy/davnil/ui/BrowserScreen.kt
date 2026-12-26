@@ -1,6 +1,9 @@
 package com.nlhaiuy.davnil.ui
 
+import android.content.Intent
 import android.net.ConnectivityManager
+import android.net.Uri
+import android.provider.Settings
 import android.text.format.Formatter
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -56,6 +59,7 @@ import com.nlhaiuy.davnil.R
 import com.nlhaiuy.davnil.data.DavEntry
 import com.nlhaiuy.davnil.data.WebDavClient
 import com.nlhaiuy.davnil.data.cacheKey
+import com.nlhaiuy.davnil.data.isAudio
 import com.nlhaiuy.davnil.data.isImage
 import com.nlhaiuy.davnil.data.isVideo
 import kotlinx.coroutines.CancellationException
@@ -105,11 +109,14 @@ fun BrowserScreen(
     val allowNetwork = remember(metered, entries) {
         metered || !context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
     }
+    val music = LocalMusic.current
     fun open(entry: DavEntry) {
         when {
             entry.isDirectory -> onOpen(Browse(entry.url, entry.name))
             entry.isVideo -> onOpen(Play(key.directory, entry.url, entry.name))
             entry.isImage -> onOpen(Photo(key.directory, entry.url))
+            // 同一文件夹里的音频就是播放列表
+            entry.isAudio -> music?.playFolder(entries.orEmpty().filter { it.isAudio }, entry.url)
             else -> scope.launch { snackbar.showSnackbar("暂不支持打开此类文件") }
         }
     }
@@ -140,6 +147,19 @@ fun BrowserScreen(
                                     metered = !metered
                                     model.meteredThumbnails = metered
                                     menu = false
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("后台播放设置") },
+                                onClick = {
+                                    menu = false
+                                    // Flyme 等系统需在应用详情里允许后台运行
+                                    context.startActivity(
+                                        Intent(
+                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                            Uri.fromParts("package", context.packageName, null),
+                                        )
+                                    )
                                 },
                             )
                             if (!canGoBack) DropdownMenuItem(text = { Text("退出登录") }, onClick = model::logout)
@@ -205,6 +225,7 @@ private fun Thumbnail(entry: DavEntry, loader: ImageLoader, allowNetwork: Boolea
     val icon = when {
         entry.isDirectory -> R.drawable.ic_folder
         entry.isVideo -> R.drawable.ic_video
+        entry.isAudio -> R.drawable.ic_music
         else -> R.drawable.ic_file
     }
     var shown by remember(entry.cacheKey) { mutableStateOf(false) }

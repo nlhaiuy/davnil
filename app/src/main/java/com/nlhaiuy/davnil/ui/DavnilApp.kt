@@ -1,12 +1,20 @@
 package com.nlhaiuy.davnil.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -29,6 +37,9 @@ data class Play(val directory: String, val url: String, val title: String) : Nav
 @Serializable
 data class Photo(val directory: String, val url: String) : NavKey
 
+@Serializable
+data object NowPlaying : NavKey
+
 @Composable
 fun DavnilApp() {
     val context = LocalContext.current
@@ -38,7 +49,14 @@ fun DavnilApp() {
             val model: AppModel = viewModel()
             val client by model.client.collectAsStateWithLifecycle()
             val current = client
-            if (current == null) LoginScreen(model) else Navigation(model, current)
+            val music = rememberMusicController()
+            // 退出登录时停止播放
+            LaunchedEffect(current == null, music) {
+                if (current == null) music?.stopAndClear()
+            }
+            CompositionLocalProvider(LocalMusic provides music) {
+                if (current == null) LoginScreen(model) else Navigation(model, current)
+            }
         }
     }
 }
@@ -49,7 +67,13 @@ private fun Navigation(model: AppModel, client: WebDavClient) {
     fun back() {
         if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
     }
+    val music = LocalMusic.current
+    // 全屏页面不显示迷你播放条
+    val showMini = music != null && music.state.title != null && backStack.lastOrNull() is Browse
+    Column(Modifier.fillMaxSize()) {
     NavDisplay(
+        modifier = Modifier.weight(1f)
+            .then(if (showMini) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier),
         backStack = backStack,
         onBack = ::back,
         // 保存各层目录的滚动位置和 ViewModel
@@ -69,8 +93,13 @@ private fun Navigation(model: AppModel, client: WebDavClient) {
                     onOpen = { next -> if (backStack.lastOrNull() == key) backStack.add(next) },
                 )
             }
+            entry<NowPlaying> { MusicScreen(model, client, ::back) }
             entry<Photo> { key -> ImageScreen(model, client, key, ::back) }
             entry<Play> { key -> PlayerScreen(model, client, key, ::back) }
         },
     )
+    if (showMini) MiniPlayer(music!!) {
+        if (backStack.lastOrNull() != NowPlaying) backStack.add(NowPlaying)
+    }
+    }
 }

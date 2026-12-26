@@ -18,6 +18,11 @@ private val imageExtensions = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", 
 val DavEntry.isImage: Boolean
     get() = !isDirectory && name.substringAfterLast('.', "").lowercase() in imageExtensions
 
+private val audioExtensions = setOf("mp3", "flac", "m4a", "aac", "ogg", "opus", "wav")
+
+val DavEntry.isAudio: Boolean
+    get() = !isDirectory && name.substringAfterLast('.', "").lowercase() in audioExtensions
+
 /** 文件内容变化后缓存键随之变化，避免显示旧图。 */
 val DavEntry.cacheKey: String get() = "$url|$size|$modified"
 

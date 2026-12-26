@@ -1,0 +1,83 @@
+package com.nlhaiuy.davnil.player
+
+import android.app.PendingIntent
+import android.content.Intent
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.nlhaiuy.davnil.MainActivity
+import com.nlhaiuy.davnil.data.CredentialStore
+import com.nlhaiuy.davnil.data.WebDavClient
+import okhttp3.Call
+
+/** 音乐后台播放：通知栏、锁屏和耳机控制由 MediaSession 提供。 */
+class PlaybackService : MediaSessionService() {
+    private var session: MediaSession? = null
+    private var client: WebDavClient? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        // 每次请求读取当前账户，切换账户后无需重启服务
+        val calls = Call.Factory { request ->
+            val account = CredentialStore(this).load()
+            if (client?.account != account) client = account?.let(::WebDavClient)
+            checkNotNull(client) { "未登录" }.authorizedHttp.newCall(request)
+        }
+        val player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(OkHttpDataSource.Factory(calls)))
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build(),
+                true,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build()
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+        )
+        session = MediaSession.Builder(this, player)
+            .setSessionActivity(open)
+            .setCallback(Callback())
+            .build()
+    }
+
+    private inner class Callback : MediaSession.Callback {
+        // 只接受本应用和系统信任的控制器（通知栏、蓝牙等）
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult =
+            if (controller.isTrusted || controller.packageName == packageName) {
+                super.onConnect(session, controller)
+            } else {
+                MediaSession.ConnectionResult.reject()
+            }
+
+        // 跨进程传递时播放地址会被去掉，这里用 mediaId 还原
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+        ): ListenableFuture<MutableList<MediaItem>> = Futures.immediateFuture(
+            mediaItems.map { it.buildUpon().setUri(it.mediaId).build() }.toMutableList()
+        )
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+    override fun onDestroy() {
+        session?.run {
+            player.release()
+            release()
+        }
+        session = null
+        super.onDestroy()
+    }
+}

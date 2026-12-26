@@ -6,6 +6,7 @@ import com.nlhaiuy.davnil.data.WebDavClient
 import com.nlhaiuy.davnil.data.parseMultistatus
 import com.nlhaiuy.davnil.player.StreamProxy
 import com.nlhaiuy.davnil.player.matchSubtitles
+import com.nlhaiuy.davnil.player.parseLrc
 import com.nlhaiuy.davnil.player.toUtf8
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -76,5 +77,12 @@ class CoreTest {
             assertEquals("bytes=2-4", upstream.headers["Range"])
             assertNotNull(upstream.headers["Authorization"])
         }
+    }
+
+    @Test
+    fun parsesLyrics() {
+        val lines = parseLrc("[ti:x]\n[00:12.50][01:00.5]副歌\n[00:01]开头")
+        assertEquals(listOf(1000L, 12500L, 60500L), lines.map { it.time })
+        assertEquals(listOf("开头", "副歌", "副歌"), lines.map { it.text })
     }
 }

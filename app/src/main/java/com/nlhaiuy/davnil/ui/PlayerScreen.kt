@@ -386,7 +386,7 @@ private suspend fun downloadFonts(model: AppModel, client: WebDavClient, sibling
         }
 }
 
-private fun clock(seconds: Double): String {
+internal fun clock(seconds: Double): String {
     val total = seconds.toLong().coerceAtLeast(0)
     val h = total / 3600
     val m = total % 3600 / 60
