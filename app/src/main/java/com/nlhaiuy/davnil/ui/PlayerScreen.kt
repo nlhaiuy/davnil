@@ -1,5 +1,6 @@
 package com.nlhaiuy.davnil.ui
 
+import com.nlhaiuy.davnil.data.Place
 import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -128,6 +129,9 @@ private fun PlayerContent(
     }
     var countdown by remember { mutableStateOf<Int?>(null) }
 
+    LaunchedEffect(state.loaded) {
+        if (state.loaded) model.places.addRecentVideo(Place(key.url, key.title, key.directory))
+    }
     LaunchedEffect(state.ended) {
         countdown = null
         if (!state.ended || !state.loaded || next == null) return@LaunchedEffect

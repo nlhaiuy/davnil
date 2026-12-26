@@ -136,6 +136,7 @@ fun rememberFileActions(
                 if (name != it.name) {
                     client.move(it, directory, name)
                     if (it.isDirectory) model.forget(it.url)
+                    model.places.forget(it.url)
                 }
             }
         }
@@ -153,6 +154,7 @@ fun rememberFileActions(
                 TextButton({
                     perform("删除", current.entries) {
                         client.delete(it.url)
+                        model.places.forget(it.url)
                         if (it.isDirectory) model.forget(it.url)
                     }
                 }) { Text("删除") }
@@ -166,6 +168,7 @@ fun rememberFileActions(
                     client.copy(it, target)
                 } else {
                     client.move(it, target)
+                    model.places.forget(it.url)
                     if (it.isDirectory) model.forget(it.url)
                 }
                 model.forget(target)
@@ -340,7 +343,7 @@ fun SelectionBottomBar(selected: List<DavEntry>, actions: FileActions) {
 
 /** 单个项目的"⋮"菜单。 */
 @Composable
-fun EntryMenu(entry: DavEntry, actions: FileActions) {
+fun EntryMenu(entry: DavEntry, actions: FileActions, favorite: Boolean, onFavorite: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton({ open = true }) { Icon(painterResource(R.drawable.ic_more), "更多操作") }
@@ -349,6 +352,7 @@ fun EntryMenu(entry: DavEntry, actions: FileActions) {
             fun item(label: String, run: () -> Unit) {
                 DropdownMenuItem(text = { Text(label) }, onClick = { open = false; run() })
             }
+            if (entry.isDirectory) item(if (favorite) "取消收藏" else "收藏", onFavorite)
             item("下载") { actions.download(listOf(entry)) }
             item("移动") { actions.move(listOf(entry)) }
             item("复制") { actions.copy(listOf(entry)) }

@@ -1,5 +1,7 @@
 package com.nlhaiuy.davnil.data
 
+import java.io.File
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials
@@ -87,6 +89,23 @@ class WebDavClient(val account: Account) {
         require(isValidName(name)) { "名称不能为空，也不能包含 /" }
         val base = parent.trimEnd('/').plus("/").toHttpUrl()
         return base.newBuilder().addPathSegment(name).apply { if (directory) addPathSegment("") }.build()
+    }
+
+    /** 流式下载到本机文件；取消协程时中断请求。 */
+    suspend fun saveTo(url: String, target: File) = withContext(Dispatchers.IO) {
+        http.newCall(request(url.toHttpUrl()).build()).execute().use { response ->
+            if (!response.isSuccessful) throw HttpStatusException(response.code)
+            target.outputStream().use { output ->
+                val input = response.body.byteStream()
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    ensureActive()
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    output.write(buffer, 0, count)
+                }
+            }
+        }
     }
 
     suspend fun bytes(url: String, limit: Long): ByteArray = withContext(Dispatchers.IO) {

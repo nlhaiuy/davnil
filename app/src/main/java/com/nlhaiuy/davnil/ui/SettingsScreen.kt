@@ -1,5 +1,8 @@
 package com.nlhaiuy.davnil.ui
 
+import com.nlhaiuy.davnil.data.Update
+import com.nlhaiuy.davnil.data.Updater
+import kotlinx.coroutines.CancellationException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -58,6 +61,8 @@ fun SettingsScreen(model: AppModel, client: WebDavClient) {
     var cache by remember { mutableLongStateOf(-1L) }
     var confirmLogout by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { cache = model.cacheSize() }
+    var update by remember { mutableStateOf<Update?>(null) }
+    var updateStatus by remember { mutableStateOf("当前版本 ${Updater.installedVersion(context)}") }
     var log by remember { mutableStateOf<String?>(null) }
     val clipboard = remember { context.getSystemService(ClipboardManager::class.java) }
 
@@ -110,6 +115,23 @@ fun SettingsScreen(model: AppModel, client: WebDavClient) {
                 },
             )
             ListItem(
+                headlineContent = { Text("检查更新") },
+                supportingContent = { Text(updateStatus) },
+                modifier = Modifier.clickable {
+                    updateStatus = "检查中…"
+                    scope.launch {
+                        try {
+                            update = Updater.check(context)
+                            updateStatus = if (update == null) "已是最新版本" else "有新版本"
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            updateStatus = describe(e)
+                        }
+                    }
+                },
+            )
+            ListItem(
                 headlineContent = { Text("错误日志") },
                 supportingContent = { Text("闪退或出错后，在这里复制内容") },
                 modifier = Modifier.clickable { log = Diagnostics.read() },
@@ -128,6 +150,8 @@ fun SettingsScreen(model: AppModel, client: WebDavClient) {
             )
         }
     }
+
+    update?.let { found -> UpdateDialog(found) { update = null } }
 
     log?.let { text ->
         AlertDialog(

@@ -14,8 +14,10 @@ android {
         applicationId = "com.nlhaiuy.davnil"
         minSdk = 36
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        // 云端构建号作版本号，应用内更新靠它比较
+        val build = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 1
+        versionCode = build
+        versionName = "0.1.$build"
         ndk { abiFilters += "arm64-v8a" }
     }
 

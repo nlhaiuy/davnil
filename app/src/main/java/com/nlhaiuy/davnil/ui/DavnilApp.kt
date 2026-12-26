@@ -1,5 +1,8 @@
 package com.nlhaiuy.davnil.ui
 
+import android.content.Context
+import com.nlhaiuy.davnil.data.Update
+import com.nlhaiuy.davnil.data.Updater
 import android.app.Activity
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -68,6 +71,9 @@ data class Play(val directory: String, val url: String, val title: String) : Nav
 data class Photo(val directory: String, val url: String) : NavKey
 
 @Serializable
+data class TextFile(val url: String, val title: String) : NavKey
+
+@Serializable
 data object NowPlaying : NavKey
 
 @Serializable
@@ -124,6 +130,17 @@ fun DavnilApp() {
             LaunchedEffect(current == null, music) {
                 if (current == null) music?.stopAndClear()
             }
+            // 每天自动检查一次更新
+            var update by remember { mutableStateOf<Update?>(null) }
+            LaunchedEffect(Unit) {
+                val prefs = context.getSharedPreferences("update", Context.MODE_PRIVATE)
+                if (System.currentTimeMillis() - prefs.getLong("checked", 0) < 24 * 3600_000L) return@LaunchedEffect
+                runCatching { Updater.check(context) }.onSuccess {
+                    update = it
+                    prefs.edit().putLong("checked", System.currentTimeMillis()).apply()
+                }
+            }
+            update?.let { found -> UpdateDialog(found) { update = null } }
             CompositionLocalProvider(LocalMusic provides music) {
                 if (current == null) LoginScreen(model) else Navigation(model, current)
             }
@@ -133,7 +150,17 @@ fun DavnilApp() {
 
 @Composable
 private fun Navigation(model: AppModel, client: WebDavClient) {
-    val backStack = rememberNavBackStack(Browse(client.root.toString(), "davnil"))
+    // 启动时回到上次所在的文件夹
+    val initial = remember(client) {
+        val last = model.places.lastFolder
+        if (last != null && last.startsWith(client.root.toString())) ancestors(client, last)
+        else listOf(Browse(client.root.toString(), "davnil"))
+    }
+    val backStack = rememberNavBackStack(*initial.toTypedArray())
+    val folderNow = backStack.lastOrNull() as? Browse
+    LaunchedEffect(folderNow) {
+        if (folderNow != null) model.places.lastFolder = folderNow.directory
+    }
     fun back() {
         if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
     }
@@ -198,6 +225,7 @@ private fun Navigation(model: AppModel, client: WebDavClient) {
             }
             entry<TransferList>(metadata = fadeOnly) { TransferScreen() }
             entry<SettingsPage>(metadata = fadeOnly) { SettingsScreen(model, client) }
+            entry<TextFile> { key -> TextScreen(client, key, ::back) }
             entry<NowPlaying> { MusicScreen(model, client, ::back) }
             entry<Photo>(metadata = zoomIn) { key -> ImageScreen(model, client, key, ::back) }
             entry<Play> { key -> PlayerScreen(model, client, key, ::back) }

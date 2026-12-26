@@ -1,5 +1,10 @@
 package com.nlhaiuy.davnil.ui
 
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.foundation.layout.widthIn
+import com.nlhaiuy.davnil.data.Place
+import kotlinx.coroutines.Job
 import android.net.ConnectivityManager
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
@@ -157,6 +162,13 @@ fun BrowserScreen(
         refresh()
     }
 
+    var favorites by remember { mutableStateOf(model.places.favorites) }
+    var recent by remember { mutableStateOf(model.places.recentVideos) }
+    var opening by remember { mutableStateOf<Job?>(null) }
+    fun toggleFavorite(url: String, name: String) {
+        model.places.toggleFavorite(Place(url, name))
+        favorites = model.places.favorites
+    }
     var grid by remember { mutableStateOf(model.gridView) }
     var metered by remember { mutableStateOf(model.meteredThumbnails) }
     var sort by remember { mutableStateOf(model.sortBy) }
@@ -171,6 +183,8 @@ fun BrowserScreen(
     var resumes by remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(Unit) {
         resumes++
+        favorites = model.places.favorites
+        recent = model.places.recentVideos
         grid = model.gridView
         metered = model.meteredThumbnails
         sort = model.sortBy
@@ -189,7 +203,19 @@ fun BrowserScreen(
             entry.isImage -> onOpen(Photo(key.directory, entry.url))
             // 同一文件夹里的音频就是播放列表
             entry.isAudio -> music?.playFolder(shown.orEmpty().filter { it.isAudio }, entry.url)
-            else -> scope.launch { snackbar.showSnackbar("暂不支持打开此类文件") }
+            entry.name.substringAfterLast('.', "").lowercase() in textExtensions && (entry.size ?: 0) <= 1024 * 1024 ->
+                onOpen(TextFile(entry.url, entry.name))
+            opening == null -> opening = scope.launch {
+                try {
+                    if (!openExternally(context, client, entry)) snackbar.showSnackbar("没有能打开此文件的应用")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    snackbar.showSnackbar(describe(e))
+                } finally {
+                    opening = null
+                }
+            }
         }
     }
     // 放在外层，空列表加载出内容时不丢失滚动位置
@@ -249,11 +275,42 @@ fun BrowserScreen(
                                 if (grid) "列表" else "网格",
                             )
                         }
+                        if (canGoBack) {
+                            val starred = favorites.any { it.url == key.directory }
+                            IconButton({ toggleFavorite(key.directory, key.title) }) {
+                                Icon(
+                                    painterResource(if (starred) R.drawable.ic_star else R.drawable.ic_star_outline),
+                                    if (starred) "取消收藏" else "收藏此文件夹",
+                                )
+                            }
+                        }
                         NewMenu(actions)
                     }
                 },
             )
             PathBar(client, key.directory, onJump)
+            // 根目录显示收藏和最近观看
+            if (!canGoBack && query == null && selection.isEmpty() && (favorites.isNotEmpty() || recent.isNotEmpty())) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    for (place in recent.take(3)) {
+                        AssistChip(
+                            { onOpen(Play(place.directory, place.url, place.name)) },
+                            { Text(place.name, Modifier.widthIn(max = 160.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_play), "继续观看", Modifier.size(18.dp)) },
+                        )
+                    }
+                    for (place in favorites) {
+                        AssistChip(
+                            { onJump(place.url, place.name) },
+                            { Text(place.name, maxLines = 1) },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_star), "收藏", Modifier.size(18.dp)) },
+                        )
+                    }
+                }
+            }
             }
         },
         bottomBar = { if (selection.isNotEmpty()) SelectionBottomBar(selected, actions) },
@@ -309,7 +366,9 @@ fun BrowserScreen(
                             onLongClick = { toggle(entry) },
                         ) {
                             if (selection.isEmpty()) {
-                                EntryMenu(entry, actions)
+                                EntryMenu(entry, actions, favorites.any { it.url == entry.url }) {
+                                    toggleFavorite(entry.url, entry.name)
+                                }
                             } else if (entry.url in selection) {
                                 Icon(
                                     painterResource(R.drawable.ic_check), "已选",
@@ -323,23 +382,20 @@ fun BrowserScreen(
             if (list != null && list.isEmpty()) Box(Modifier.align(Alignment.Center)) { Text(if (query == null) "空文件夹" else "没有匹配项") }
         }
     }
+
+    opening?.let { job ->
+        AlertDialog(
+            onDismissRequest = {},
+            text = { Text("正在下载并打开…") },
+            confirmButton = { TextButton({ job.cancel() }) { Text("取消") } },
+        )
+    }
 }
 
 /** 从根目录到当前目录的各级，点任意一级跳回。 */
 @Composable
 private fun PathBar(client: WebDavClient, directory: String, onJump: (String, String) -> Unit) {
-    val parts = remember(directory) {
-        val rootSize = client.root.pathSegments.count { it.isNotEmpty() }
-        val url = directory.toHttpUrl()
-        val segments = url.pathSegments.filter { it.isNotEmpty() }
-        listOf("davnil" to client.root.toString()) + segments.drop(rootSize).mapIndexed { index, name ->
-            val builder = client.root.newBuilder()
-            segments.drop(rootSize).take(index + 1).forEach {
-                builder.addPathSegment(it)
-            }
-            name to builder.addPathSegment("").build().toString()
-        }
-    }
+    val parts = remember(directory) { ancestors(client, directory) }
     if (parts.size < 2) return
     val scroll = rememberScrollState()
     LaunchedEffect(scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
@@ -347,7 +403,7 @@ private fun PathBar(client: WebDavClient, directory: String, onJump: (String, St
         Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        parts.forEachIndexed { index, (name, url) ->
+        parts.forEachIndexed { index, (url, name) ->
             if (index > 0) Text("›", color = MaterialTheme.colorScheme.outline)
             val last = index == parts.lastIndex
             TextButton({ onJump(url, name) }, enabled = !last) { Text(name) }
@@ -472,3 +528,14 @@ private fun Thumbnail(entry: DavEntry, loader: ImageLoader, allowNetwork: Boolea
 }
 
 private const val MAX_THUMBNAIL_SOURCE = 15L * 1024 * 1024
+
+/** 从根目录到 directory 的各级页面。 */
+fun ancestors(client: WebDavClient, directory: String): List<Browse> {
+    val rootSize = client.root.pathSegments.count { it.isNotEmpty() }
+    val below = directory.toHttpUrl().pathSegments.filter { it.isNotEmpty() }.drop(rootSize)
+    return listOf(Browse(client.root.toString(), "davnil")) + below.indices.map { index ->
+        val builder = client.root.newBuilder()
+        below.take(index + 1).forEach { builder.addPathSegment(it) }
+        Browse(builder.addPathSegment("").build().toString(), below[index])
+    }
+}

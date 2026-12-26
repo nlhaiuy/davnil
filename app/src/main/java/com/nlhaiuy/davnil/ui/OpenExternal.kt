@@ -1,0 +1,35 @@
+package com.nlhaiuy.davnil.ui
+
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
+import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
+import com.nlhaiuy.davnil.data.DavEntry
+import com.nlhaiuy.davnil.data.WebDavClient
+import com.nlhaiuy.davnil.data.safeFileName
+import java.io.File
+
+val textExtensions = setOf("txt", "md", "log", "json", "xml", "csv", "ini", "yml", "yaml", "srt", "ass", "lrc")
+
+/** 下载到缓存后交给其他应用打开；没有能打开的应用时返回 false。 */
+suspend fun openExternally(context: Context, client: WebDavClient, entry: DavEntry): Boolean {
+    val folder = File(context.cacheDir, "open").apply {
+        deleteRecursively()
+        mkdirs()
+    }
+    val file = File(folder, safeFileName(entry.name))
+    client.saveTo(entry.url, file)
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    val type = MimeTypeMap.getSingleton()
+        .getMimeTypeFromExtension(entry.name.substringAfterLast('.', "").lowercase()) ?: "*/*"
+    val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    view.clipData = ClipData.newRawUri(null, uri)
+    return try {
+        context.startActivity(view)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    }
+}

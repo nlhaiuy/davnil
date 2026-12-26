@@ -1,5 +1,7 @@
 package com.nlhaiuy.davnil
 
+import com.nlhaiuy.davnil.data.ListingStore
+import com.nlhaiuy.davnil.data.Places
 import android.app.Application
 import android.content.Context
 import android.net.Uri
@@ -35,6 +37,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private val store = CredentialStore(application)
     private val positions = application.getSharedPreferences("positions", Context.MODE_PRIVATE)
     private val listings = ConcurrentHashMap<String, List<DavEntry>>()
+    private val disk = ListingStore(application.filesDir.resolve("listings"))
+    val places = Places(application)
 
     private val _client = MutableStateFlow(store.load()?.let(::WebDavClient))
     val client = _client.asStateFlow()
@@ -158,7 +162,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         val root = candidate.list(candidate.root.toString())
         store.save(account)
         listings.clear()
+        disk.clear()
         listings[candidate.root.toString()] = root
+        disk.save(candidate.root.toString(), root)
         _client.value = candidate
     }
 
@@ -168,24 +174,35 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         store.clear()
         positions.edit().clear().apply()
         listings.clear()
+        disk.clear()
+        places.clear()
         loader?.second?.memoryCache?.clear()
         loader = null
         viewModelScope.launch(Dispatchers.IO) { imageDisk.clear() }
         _client.value = null
     }
 
-    fun cached(directory: String): List<DavEntry>? = listings[directory]
+    fun cached(directory: String): List<DavEntry>? =
+        listings[directory] ?: disk.load(directory)?.also { listings[directory] = it }
 
     suspend fun refresh(client: WebDavClient, directory: String): List<DavEntry> =
-        client.list(directory).also { listings[directory] = it }
+        client.list(directory).also {
+            listings[directory] = it
+            withContext(Dispatchers.IO) { disk.save(directory, it) }
+        }
 
     /** 移动、删除后丢弃该目录及子目录的缓存。 */
     fun forget(directory: String) {
         listings.keys.removeAll { it.startsWith(directory) }
+        disk.forget(directory)
     }
 
     fun removeFromCache(directory: String, url: String) {
-        listings[directory]?.let { list -> listings[directory] = list.filterNot { it.url == url } }
+        cached(directory)?.let { list ->
+            val remaining = list.filterNot { it.url == url }
+            listings[directory] = remaining
+            disk.save(directory, remaining)
+        }
     }
 
     fun position(url: String): Double = positions.getFloat(url, 0f).toDouble()

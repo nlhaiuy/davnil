@@ -1,5 +1,9 @@
 package com.nlhaiuy.davnil.player
 
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import android.app.PendingIntent
 import android.content.Intent
 import androidx.media3.common.AudioAttributes
@@ -24,6 +28,7 @@ import okhttp3.Call
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var client: WebDavClient? = null
+    private val scope = MainScope()
 
     override fun onCreate() {
         super.onCreate()
@@ -49,6 +54,24 @@ class PlaybackService : MediaSessionService() {
             override fun onPlayerError(error: PlaybackException) =
                 Diagnostics.record("音乐", "${error.errorCodeName}: ${error.cause}")
         })
+        val queue = QueueStore(this)
+        queue.restore(player)
+        player.addListener(object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (events.containsAny(
+                        Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED,
+                        Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_POSITION_DISCONTINUITY,
+                    )
+                ) queue.save(player)
+            }
+        })
+        // 播放中定期记录进度
+        scope.launch {
+            while (true) {
+                delay(15_000)
+                if (player.isPlaying) queue.save(player)
+            }
+        }
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
@@ -80,6 +103,7 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onDestroy() {
+        scope.cancel()
         session?.run {
             player.release()
             release()
