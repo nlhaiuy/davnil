@@ -171,7 +171,9 @@ class TransferService : JobService() {
     }
 
     private suspend fun download(client: WebDavClient, http: OkHttpClient, item: Transfer) {
-        var target = item.local?.let(Uri::parse)
+        var target = if (item.offline) {
+            Offline.part(this, item.remote).takeIf { it.isFile }?.let(Uri::fromFile)
+        } else item.local?.let(Uri::parse)
         var offset = 0L
         if (target != null) {
             // 上次的半成品可能已被系统清理
@@ -182,7 +184,7 @@ class TransferService : JobService() {
         val destination = target ?: if (item.offline) {
             // 先写到 .part，完整后再改名
             Offline.folder(this).mkdirs()
-            Uri.fromFile(File(Offline.target(this, item.remote).path + ".part"))
+            Uri.fromFile(Offline.part(this, item.remote))
         } else createDownload(item.name, item.folder).also { uri ->
             transfers.change(item.id) { it.copy(local = uri.toString()) }
         }

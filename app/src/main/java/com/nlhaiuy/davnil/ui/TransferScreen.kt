@@ -94,7 +94,11 @@ private fun TransferRow(item: Transfer, transfers: Transfers) {
         Status.QUEUED -> "等待$direction"
         Status.RUNNING -> "${direction}中 ${size(item.done)}" + (if (item.total > 0) " / ${size(item.total)}" else "") +
             (if (speed > 0) " · ${size(speed)}/s" else "")
-        Status.DONE -> "${direction}完成" + if (item.upload) "" else "，点击打开"
+        Status.DONE -> when {
+            item.offline -> "已离线保存"
+            item.upload -> "上传完成"
+            else -> "下载完成，点击打开"
+        }
         Status.FAILED -> "${direction}失败：${item.error.orEmpty()}"
     }
     ListItem(

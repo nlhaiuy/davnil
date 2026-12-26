@@ -130,8 +130,9 @@ class Transfers private constructor(private val context: Context) {
         deleteStagedCopy(item)
         _items.update { list -> list.filterNot { it.id == id } }
         // 未下载完的文件不保留
-        if (item.offline && item.status != Status.DONE) item.local?.let { Uri.parse(it).path?.let { path -> File(path).delete() } }
-        else if (!item.upload && item.status != Status.DONE) item.local?.let {
+        if (item.offline) {
+            if (item.status != Status.DONE) Offline.part(context, item.remote).delete()
+        } else if (!item.upload && item.status != Status.DONE) item.local?.let {
             runCatching { context.contentResolver.delete(Uri.parse(it), null, null) }
         }
         save()

@@ -12,6 +12,9 @@ object Offline {
         return File(folder(context), sha1(url) + if (extension.isEmpty()) "" else ".$extension")
     }
 
+    /** 下载中的半成品。 */
+    fun part(context: Context, url: String) = File(target(context, url).path + ".part")
+
     /** 已离线且大小与服务器一致时返回本机文件。 */
     fun file(context: Context, url: String, size: Long? = null): File? =
         target(context, url).takeIf { it.isFile && (size == null || it.length() == size) }

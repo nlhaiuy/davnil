@@ -32,13 +32,14 @@ object VideoThumbnails {
             oneAtATime.withLock {
                 folder(context).mkdirs()
                 val retriever = MediaMetadataRetriever()
+                val source = RangeSource(client, entry.url, size, coroutineContext)
                 try {
-                    retriever.setDataSource(RangeSource(client, entry.url, size, coroutineContext))
+                    retriever.setDataSource(source)
                     val frame = retriever.getScaledFrameAtTime(
                         10_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 320, 320,
                     )
                     if (frame == null) {
-                        failed.createNewFile()
+                        if (!source.networkFailed) failed.createNewFile()
                         null
                     } else {
                         image.outputStream().use { frame.compress(Bitmap.CompressFormat.JPEG, 80, it) }
@@ -49,7 +50,8 @@ object VideoThumbnails {
                 } catch (e: Exception) {
                     // 滑走时中断不算失败，下次再试
                     coroutineContext.ensureActive()
-                    failed.createNewFile()
+                    // 网络问题下次再试，只记住视频本身取不出帧的情况
+                    if (!source.networkFailed) failed.createNewFile()
                     null
                 } finally {
                     retriever.release()
@@ -66,6 +68,8 @@ object VideoThumbnails {
     ) : MediaDataSource() {
         private val chunks = LinkedHashMap<Long, ByteArray>(16, 0.75f, true)
         private var downloaded = 0L
+        var networkFailed = false
+            private set
 
         override fun getSize() = length
 
@@ -86,9 +90,17 @@ object VideoThumbnails {
             val start = index * CHUNK
             val end = minOf(start + CHUNK, length) - 1
             val request = client.request(url.toHttpUrl()).header("Range", "bytes=$start-$end").build()
-            val bytes = client.http.newCall(request).execute().use {
-                if (it.code != 206) throw IOException("服务器不支持分段读取")
-                it.body.bytes()
+            var unsupported = false
+            val bytes = try {
+                client.http.newCall(request).execute().use {
+                    // 返回整个文件说明不支持分段；其他状态码多半是暂时的
+                    unsupported = it.code == 200
+                    if (it.code != 206) throw IOException("分段读取失败：${it.code}")
+                    it.body.bytes()
+                }
+            } catch (e: IOException) {
+                if (!unsupported) networkFailed = true
+                throw e
             }
             downloaded += bytes.size
             chunks[index] = bytes
