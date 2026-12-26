@@ -37,6 +37,7 @@ import com.nlhaiuy.davnil.data.DavEntry
 import com.nlhaiuy.davnil.data.WebDavClient
 import com.nlhaiuy.davnil.data.cacheKey
 import com.nlhaiuy.davnil.data.isImage
+import com.nlhaiuy.davnil.data.sortedFor
 import kotlinx.coroutines.CancellationException
 import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
 import me.saket.telephoto.zoomable.rememberZoomableImageState
@@ -71,7 +72,7 @@ fun ImageScreen(model: AppModel, client: WebDavClient, key: Photo, onBack: () ->
                 Icon(painterResource(R.drawable.ic_back), "返回", tint = Color.White)
             }
         } else {
-            Gallery(list, key.url, remember(client) { model.imageLoader(client) }, onBack)
+            Gallery(remember(list) { list.sortedFor(model.sortBy) }, key.url, remember(client) { model.imageLoader(client) }, onBack)
         }
     }
 }

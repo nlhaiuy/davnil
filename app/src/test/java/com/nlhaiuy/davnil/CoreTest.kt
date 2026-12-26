@@ -2,6 +2,8 @@ package com.nlhaiuy.davnil
 
 import com.nlhaiuy.davnil.data.Account
 import com.nlhaiuy.davnil.data.DavEntry
+import com.nlhaiuy.davnil.data.SortBy
+import com.nlhaiuy.davnil.data.sortedFor
 import com.nlhaiuy.davnil.data.WebDavClient
 import com.nlhaiuy.davnil.data.parseMultistatus
 import com.nlhaiuy.davnil.data.uniqueName
@@ -108,5 +110,16 @@ class CoreTest {
             assertEquals("F", request.headers["Overwrite"])
             assertEquals(server.url("/dav/x/a%20b.txt").toString(), request.headers["Destination"])
         }
+    }
+
+    @Test
+    fun sortsKeepingFoldersFirst() {
+        fun entry(name: String, size: Long, day: String, dir: Boolean = false) =
+            DavEntry(name, "https://host/$name", dir, size, "$day Dec 2026 00:00:00 GMT")
+        val list = listOf(
+            entry("a", 1, "Fri, 25"), entry("b", 9, "Thu, 24"), entry("dir", 0, "Wed, 23", dir = true),
+        )
+        assertEquals(listOf("dir", "a", "b"), list.sortedFor(SortBy.NEWEST).map { it.name })
+        assertEquals(listOf("dir", "b", "a"), list.sortedFor(SortBy.LARGEST).map { it.name })
     }
 }

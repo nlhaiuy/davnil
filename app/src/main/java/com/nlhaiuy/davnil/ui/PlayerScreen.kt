@@ -367,6 +367,10 @@ private fun SubtitleMenu(tracks: List<Track>, player: MpvPlayer, onUse: () -> Un
                     onClick = { player.selectTrack("sub", track.id); open = false },
                 )
             }
+            DropdownMenuItem(text = { Text("字号加大") }, onClick = { player.adjustSubtitleStyle(scale = 0.1f) })
+            DropdownMenuItem(text = { Text("字号减小") }, onClick = { player.adjustSubtitleStyle(scale = -0.1f) })
+            DropdownMenuItem(text = { Text("位置上移") }, onClick = { player.adjustSubtitleStyle(position = -5) })
+            DropdownMenuItem(text = { Text("位置下移") }, onClick = { player.adjustSubtitleStyle(position = 5) })
             DropdownMenuItem(text = { Text("字幕提前 0.5 秒") }, onClick = { player.adjustSubtitleDelay(-0.5) })
             DropdownMenuItem(text = { Text("字幕延后 0.5 秒") }, onClick = { player.adjustSubtitleDelay(0.5) })
         }

@@ -1,12 +1,17 @@
 package com.nlhaiuy.davnil.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Text
 import androidx.compose.material3.Surface
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -16,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
@@ -25,6 +31,7 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.nlhaiuy.davnil.AppModel
+import com.nlhaiuy.davnil.R
 import com.nlhaiuy.davnil.data.WebDavClient
 import kotlinx.serialization.Serializable
 
@@ -42,6 +49,15 @@ data object NowPlaying : NavKey
 
 @Serializable
 data object TransferList : NavKey
+
+@Serializable
+data object SettingsPage : NavKey
+
+private val tabs = listOf(
+    Triple(null, "文件", R.drawable.ic_folder),
+    Triple(TransferList, "传输", R.drawable.ic_transfer),
+    Triple(SettingsPage, "设置", R.drawable.ic_settings),
+)
 
 @Composable
 fun DavnilApp() {
@@ -71,12 +87,22 @@ private fun Navigation(model: AppModel, client: WebDavClient) {
         if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
     }
     val music = LocalMusic.current
-    // 全屏页面不显示迷你播放条
-    val showMini = music != null && music.state.title != null && backStack.lastOrNull() is Browse
+    // 全屏页面不显示底部栏
+    val top = backStack.lastOrNull()
+    val showTabs = top is Browse || top == TransferList || top == SettingsPage
+    val showMini = showTabs && music != null && music.state.title != null
+
+    // 标签页压在文件栈之上，切换时各层目录和滚动位置不丢
+    fun selectTab(tab: NavKey?) {
+        while (backStack.lastOrNull() == TransferList || backStack.lastOrNull() == SettingsPage) {
+            backStack.removeAt(backStack.lastIndex)
+        }
+        if (tab != null) backStack.add(tab)
+    }
     Column(Modifier.fillMaxSize()) {
     NavDisplay(
         modifier = Modifier.weight(1f)
-            .then(if (showMini) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier),
+            .then(if (showTabs) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier),
         backStack = backStack,
         onBack = ::back,
         // 保存各层目录的滚动位置和 ViewModel
@@ -96,14 +122,27 @@ private fun Navigation(model: AppModel, client: WebDavClient) {
                     onOpen = { next -> if (backStack.lastOrNull() == key) backStack.add(next) },
                 )
             }
-            entry<TransferList> { TransferScreen(::back) }
+            entry<TransferList> { TransferScreen() }
+            entry<SettingsPage> { SettingsScreen(model, client) }
             entry<NowPlaying> { MusicScreen(model, client, ::back) }
             entry<Photo> { key -> ImageScreen(model, client, key, ::back) }
             entry<Play> { key -> PlayerScreen(model, client, key, ::back) }
         },
     )
-    if (showMini) MiniPlayer(music!!) {
-        if (backStack.lastOrNull() != NowPlaying) backStack.add(NowPlaying)
+    if (showMini) Box(Modifier.consumeWindowInsets(WindowInsets.navigationBars)) {
+        MiniPlayer(music!!) {
+            if (backStack.lastOrNull() != NowPlaying) backStack.add(NowPlaying)
+        }
+    }
+    if (showTabs) NavigationBar {
+        for ((tab, label, icon) in tabs) {
+            NavigationBarItem(
+                selected = if (tab == null) top is Browse else top == tab,
+                onClick = { selectTab(tab) },
+                icon = { Icon(painterResource(icon), contentDescription = null) },
+                label = { Text(label) },
+            )
+        }
     }
     }
 }

@@ -1,0 +1,126 @@
+package com.nlhaiuy.davnil.ui
+
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import android.text.format.Formatter
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.nlhaiuy.davnil.AppModel
+import com.nlhaiuy.davnil.data.WebDavClient
+import com.nlhaiuy.davnil.player.SubtitleStyle
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(model: AppModel, client: WebDavClient) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val style = remember { SubtitleStyle(context) }
+    var scale by remember { mutableFloatStateOf(style.scale) }
+    var position by remember { mutableIntStateOf(style.position) }
+    var metered by remember { mutableStateOf(model.meteredThumbnails) }
+    var cache by remember { mutableLongStateOf(-1L) }
+    var confirmLogout by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { cache = model.cacheSize() }
+
+    Scaffold(topBar = { TopAppBar(title = { Text("设置") }) }) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
+            ListItem(
+                headlineContent = { Text(client.account.user) },
+                supportingContent = { Text(client.account.url) },
+                trailingContent = { TextButton({ confirmLogout = true }) { Text("退出登录") } },
+            )
+            ListItem(
+                headlineContent = { Text("移动网络下加载缩略图") },
+                trailingContent = {
+                    Switch(metered, {
+                        metered = it
+                        model.meteredThumbnails = it
+                    })
+                },
+            )
+            Stepper("字幕字号", "${(scale * 100).roundToInt()}%") { step ->
+                style.scale += step * 0.1f
+                scale = style.scale
+            }
+            Stepper("字幕高度", if (position == 100) "最底部" else "上移 ${100 - position}%") { step ->
+                style.position -= step * 5
+                position = style.position
+            }
+            ListItem(
+                headlineContent = { Text("缓存") },
+                supportingContent = { Text(if (cache < 0) "计算中…" else Formatter.formatShortFileSize(context, cache)) },
+                trailingContent = {
+                    TextButton({
+                        cache = -1
+                        scope.launch {
+                            model.clearCache()
+                            cache = model.cacheSize()
+                        }
+                    }, enabled = cache > 0) { Text("清除") }
+                },
+            )
+            ListItem(
+                headlineContent = { Text("后台运行") },
+                supportingContent = { Text("息屏后音乐或传输中断时，在这里允许后台运行并关闭电池限制") },
+                modifier = Modifier.clickable {
+                    context.startActivity(
+                        Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", context.packageName, null),
+                        )
+                    )
+                },
+            )
+        }
+    }
+
+    if (confirmLogout) AlertDialog(
+        onDismissRequest = { confirmLogout = false },
+        title = { Text("退出登录？") },
+        text = { Text("传输队列、播放进度和图片缓存会一起清除。") },
+        confirmButton = { TextButton(model::logout) { Text("退出") } },
+        dismissButton = { TextButton({ confirmLogout = false }) { Text("取消") } },
+    )
+}
+
+@Composable
+private fun Stepper(title: String, value: String, onStep: (Int) -> Unit) {
+    ListItem(
+        headlineContent = { Text(title) },
+        supportingContent = { Text(value) },
+        trailingContent = {
+            Row {
+                TextButton({ onStep(-1) }) { Text("－") }
+                TextButton({ onStep(1) }) { Text("＋") }
+            }
+        },
+    )
+}

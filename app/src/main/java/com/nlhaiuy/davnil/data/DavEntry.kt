@@ -1,5 +1,8 @@
 package com.nlhaiuy.davnil.data
 
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+
 data class DavEntry(
     val name: String,
     val url: String,
@@ -35,6 +38,23 @@ fun uniqueName(name: String, taken: Set<String>): String {
     return generateSequence(1) { it + 1 }
         .map { "${name.substring(0, dot)} ($it)${name.substring(dot)}" }
         .first { it !in taken }
+}
+
+enum class SortBy(val label: String) { NAME("名称"), NEWEST("修改时间"), LARGEST("大小") }
+
+private fun DavEntry.modifiedAt(): Long = runCatching {
+    ZonedDateTime.parse(modified, DateTimeFormatter.RFC_1123_DATE_TIME).toEpochSecond()
+}.getOrDefault(0)
+
+/** 按时间或大小排序时文件夹仍在前，相同值按名称排。 */
+fun List<DavEntry>.sortedFor(sort: SortBy): List<DavEntry> = when (sort) {
+    SortBy.NAME -> sortedWith(EntryOrder)
+    SortBy.NEWEST -> sortedWith(
+        compareByDescending<DavEntry> { it.isDirectory }.thenByDescending { it.modifiedAt() }.then(EntryOrder)
+    )
+    SortBy.LARGEST -> sortedWith(
+        compareByDescending<DavEntry> { it.isDirectory }.thenByDescending { it.size ?: 0 }.then(EntryOrder)
+    )
 }
 
 /** 文件夹在前；数字按数值比较，让第 2 集排在第 10 集前面。 */

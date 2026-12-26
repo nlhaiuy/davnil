@@ -1,9 +1,6 @@
 package com.nlhaiuy.davnil.ui
 
-import android.content.Intent
 import android.net.ConnectivityManager
-import android.net.Uri
-import android.provider.Settings
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -35,7 +32,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -45,6 +42,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +61,8 @@ import coil3.request.ImageRequest
 import com.nlhaiuy.davnil.AppModel
 import com.nlhaiuy.davnil.R
 import com.nlhaiuy.davnil.data.DavEntry
+import com.nlhaiuy.davnil.data.SortBy
+import com.nlhaiuy.davnil.data.sortedFor
 import com.nlhaiuy.davnil.data.WebDavClient
 import com.nlhaiuy.davnil.data.cacheKey
 import com.nlhaiuy.davnil.data.isAudio
@@ -127,11 +127,19 @@ fun BrowserScreen(
 
     var grid by remember { mutableStateOf(model.gridView) }
     var metered by remember { mutableStateOf(model.meteredThumbnails) }
-    var menu by remember { mutableStateOf(false) }
+    var sort by remember { mutableStateOf(model.sortBy) }
+    var sortMenu by remember { mutableStateOf(false) }
+    // null 表示未在搜索
+    var query by rememberSaveable { mutableStateOf<String?>(null) }
+    val shown = remember(entries, sort, query) {
+        entries?.sortedFor(sort)?.filter { query == null || it.name.contains(query.orEmpty().trim(), ignoreCase = true) }
+    }
+    BackHandler(query != null && selection.isEmpty()) { query = null }
     // 返回本页时重新读取，各层目录的设置保持一致
     LifecycleResumeEffect(Unit) {
         grid = model.gridView
         metered = model.meteredThumbnails
+        sort = model.sortBy
         onPauseOrDispose {}
     }
     val loader = remember(client) { model.imageLoader(client) }
@@ -146,7 +154,7 @@ fun BrowserScreen(
             entry.isVideo -> onOpen(Play(key.directory, entry.url, entry.name))
             entry.isImage -> onOpen(Photo(key.directory, entry.url))
             // 同一文件夹里的音频就是播放列表
-            entry.isAudio -> music?.playFolder(entries.orEmpty().filter { it.isAudio }, entry.url)
+            entry.isAudio -> music?.playFolder(shown.orEmpty().filter { it.isAudio }, entry.url)
             else -> scope.launch { snackbar.showSnackbar("暂不支持打开此类文件") }
         }
     }
@@ -159,48 +167,55 @@ fun BrowserScreen(
             if (selection.isNotEmpty()) SelectionBar(
                 selected = selected,
                 actions = actions,
-                onSelectAll = { selection = entries.orEmpty().map { it.url }.toSet() },
+                onSelectAll = { selection = shown.orEmpty().map { it.url }.toSet() },
                 onClose = { selection = emptySet() },
             ) else TopAppBar(
-                title = { Text(key.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = {
+                    val text = query
+                    if (text == null) {
+                        Text(key.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    } else {
+                        TextField(
+                            text, { query = it }, Modifier.fillMaxWidth(),
+                            placeholder = { Text("搜索当前文件夹") }, singleLine = true,
+                        )
+                    }
+                },
                 navigationIcon = {
-                    if (canGoBack) IconButton(onBack) {
+                    if (query != null) IconButton({ query = null }) {
+                        Icon(painterResource(R.drawable.ic_back), contentDescription = "退出搜索")
+                    } else if (canGoBack) IconButton(onBack) {
                         Icon(painterResource(R.drawable.ic_back), contentDescription = "返回")
                     }
                 },
                 actions = {
-                    TextButton({ onOpen(TransferList) }) { Text("传输") }
-                    NewMenu(actions)
-                    TextButton({
-                        grid = !grid
-                        model.gridView = grid
-                    }) { Text(if (grid) "列表" else "网格") }
-                    Box {
-                        TextButton({ menu = true }) { Text("更多") }
-                        DropdownMenu(menu, { menu = false }) {
-                            DropdownMenuItem(
-                                text = { Text((if (metered) "✓ " else "") + "移动网络下加载缩略图") },
-                                onClick = {
-                                    metered = !metered
-                                    model.meteredThumbnails = metered
-                                    menu = false
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("后台播放设置") },
-                                onClick = {
-                                    menu = false
-                                    // Flyme 等系统需在应用详情里允许后台运行
-                                    context.startActivity(
-                                        Intent(
-                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                            Uri.fromParts("package", context.packageName, null),
-                                        )
+                    if (query == null) {
+                        IconButton({ query = "" }) { Icon(painterResource(R.drawable.ic_search), "搜索") }
+                        Box {
+                            IconButton({ sortMenu = true }) { Icon(painterResource(R.drawable.ic_sort), "排序") }
+                            DropdownMenu(sortMenu, { sortMenu = false }) {
+                                for (option in SortBy.entries) {
+                                    DropdownMenuItem(
+                                        text = { Text((if (sort == option) "✓ " else "") + option.label) },
+                                        onClick = {
+                                            sort = option
+                                            model.sortBy = option
+                                            sortMenu = false
+                                        },
                                     )
-                                },
-                            )
-                            if (!canGoBack) DropdownMenuItem(text = { Text("退出登录") }, onClick = model::logout)
+                                }
+                            }
                         }
+                        IconButton({
+                            grid = !grid
+                            model.gridView = grid
+                        }) {
+                            Icon(
+                                painterResource(if (grid) R.drawable.ic_list else R.drawable.ic_grid),
+                                if (grid) "列表" else "网格",
+                            )
+                        }
+                        NewMenu(actions)
                     }
                 },
             )
@@ -212,7 +227,7 @@ fun BrowserScreen(
             onRefresh = { scope.launch { refresh() } },
             modifier = Modifier.padding(padding).fillMaxSize(),
         ) {
-            val list = entries
+            val list = shown
             if (grid) {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(112.dp),
@@ -239,7 +254,7 @@ fun BrowserScreen(
                     }
                 }
             }
-            if (list != null && list.isEmpty()) Box(Modifier.align(Alignment.Center)) { Text("空文件夹") }
+            if (list != null && list.isEmpty()) Box(Modifier.align(Alignment.Center)) { Text(if (query == null) "空文件夹" else "没有匹配项") }
         }
     }
 }

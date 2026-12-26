@@ -12,12 +12,14 @@ import coil3.request.crossfade
 import com.nlhaiuy.davnil.data.Account
 import com.nlhaiuy.davnil.data.CredentialStore
 import com.nlhaiuy.davnil.data.DavEntry
+import com.nlhaiuy.davnil.data.SortBy
 import com.nlhaiuy.davnil.data.WebDavClient
 import com.nlhaiuy.davnil.transfer.Transfers
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okio.Path.Companion.toOkioPath
 import java.util.concurrent.ConcurrentHashMap
 
@@ -60,6 +62,28 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var meteredThumbnails: Boolean
         get() = settings.getBoolean("meteredThumbnails", true)
         set(value) = settings.edit().putBoolean("meteredThumbnails", value).apply()
+
+    var sortBy: SortBy
+        get() = SortBy.entries.getOrElse(settings.getInt("sort", 0)) { SortBy.NAME }
+        set(value) = settings.edit().putInt("sort", value.ordinal).apply()
+
+    /** 图片缓存加字幕、字体缓存的字节数。 */
+    suspend fun cacheSize(): Long = withContext(Dispatchers.IO) {
+        val extra = listOf("subtitles", "fonts").sumOf { name ->
+            getApplication<Application>().cacheDir.resolve(name).walk().filter { it.isFile }.sumOf { it.length() }
+        }
+        imageDisk.size + extra
+    }
+
+    suspend fun clearCache() {
+        loader?.second?.memoryCache?.clear()
+        withContext(Dispatchers.IO) {
+            imageDisk.clear()
+            listOf("subtitles", "fonts").forEach {
+                getApplication<Application>().cacheDir.resolve(it).deleteRecursively()
+            }
+        }
+    }
 
     /** 用列出根目录来验证账户，成功才保存。 */
     suspend fun login(account: Account) {

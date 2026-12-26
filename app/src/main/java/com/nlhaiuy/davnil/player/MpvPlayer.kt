@@ -37,6 +37,8 @@ class MpvPlayer(context: Context) : SurfaceHolder.Callback, MPVLib.EventObserver
     private var resumeAt = 0.0
     private var subtitles: List<Pair<File, String>> = emptyList()
 
+    private val style = SubtitleStyle(context)
+
     init {
         val configDir = File(context.filesDir, "mpv").apply { mkdirs() }
         fontsDir = File(context.cacheDir, "fonts").apply {
@@ -59,6 +61,8 @@ class MpvPlayer(context: Context) : SurfaceHolder.Callback, MPVLib.EventObserver
             "keep-open" to "yes",
             "sub-auto" to "no",
             "sub-fonts-dir" to fontsDir.path,
+            "sub-scale" to style.scale.toString(),
+            "sub-pos" to style.position.toString(),
             "cache" to "yes",
             "demuxer-max-bytes" to "64MiB",
             "demuxer-max-back-bytes" to "32MiB",
@@ -126,6 +130,15 @@ class MpvPlayer(context: Context) : SurfaceHolder.Callback, MPVLib.EventObserver
     fun adjustSubtitleDelay(seconds: Double) {
         if (released) return
         mpv.setPropertyDouble("sub-delay", (mpv.getPropertyDouble("sub-delay") ?: 0.0) + seconds)
+    }
+
+    /** 调整并记住字号（倍数）和位置（100 为最底部）。 */
+    fun adjustSubtitleStyle(scale: Float = 0f, position: Int = 0) {
+        if (released) return
+        style.scale += scale
+        style.position += position
+        mpv.setPropertyDouble("sub-scale", style.scale.toDouble())
+        mpv.setPropertyInt("sub-pos", style.position)
     }
 
     fun release() {
