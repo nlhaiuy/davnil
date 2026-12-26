@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -44,6 +45,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +73,8 @@ import com.nlhaiuy.davnil.AppModel
 import com.nlhaiuy.davnil.R
 import com.nlhaiuy.davnil.data.DavEntry
 import com.nlhaiuy.davnil.data.WebDavClient
+import com.nlhaiuy.davnil.data.isVideo
+import com.nlhaiuy.davnil.data.sortedFor
 import com.nlhaiuy.davnil.player.MpvPlayer
 import com.nlhaiuy.davnil.player.PlaybackState
 import com.nlhaiuy.davnil.player.StreamProxy
@@ -84,7 +89,25 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
-fun PlayerScreen(model: AppModel, client: WebDavClient, key: Play, onBack: () -> Unit) {
+fun PlayerScreen(model: AppModel, client: WebDavClient, route: Play, onBack: () -> Unit) {
+    var url by rememberSaveable { mutableStateOf(route.url) }
+    var title by rememberSaveable { mutableStateOf(route.title) }
+    key(url) {
+        PlayerContent(model, client, Play(route.directory, url, title), onBack) { next ->
+            url = next.url
+            title = next.name
+        }
+    }
+}
+
+@Composable
+private fun PlayerContent(
+    model: AppModel,
+    client: WebDavClient,
+    key: Play,
+    onBack: () -> Unit,
+    onNext: (DavEntry) -> Unit,
+) {
     val context = LocalContext.current
     val activity = context as Activity
     val player = remember { MpvPlayer(context.applicationContext) }
@@ -94,6 +117,42 @@ fun PlayerScreen(model: AppModel, client: WebDavClient, key: Play, onBack: () ->
     var panel by remember { mutableStateOf<Panel?>(null) }
     var hud by remember { mutableStateOf<Hud?>(null) }
     var portrait by remember { mutableStateOf<Boolean?>(null) }
+    var locked by remember { mutableStateOf(false) }
+    var lockHint by remember { mutableStateOf(false) }
+    // 上次看到的位置；大于 0 时提示可从头播放
+    var resumedFrom by remember { mutableStateOf(model.position(key.url)) }
+    val next = remember {
+        val videos = model.cached(key.directory).orEmpty().sortedFor(model.sortBy).filter { it.isVideo }
+        val index = videos.indexOfFirst { it.url == key.url }
+        if (index >= 0) videos.getOrNull(index + 1) else null
+    }
+    var countdown by remember { mutableStateOf<Int?>(null) }
+
+    LaunchedEffect(state.ended) {
+        countdown = null
+        if (!state.ended || !state.loaded || next == null) return@LaunchedEffect
+        countdown = 5
+        while (true) {
+            delay(1_000)
+            val left = countdown ?: return@LaunchedEffect
+            if (left <= 1) break
+            countdown = left - 1
+        }
+        onNext(next)
+    }
+    LaunchedEffect(state.loaded) {
+        if (state.loaded && resumedFrom > 0) {
+            delay(6_000)
+            resumedFrom = 0.0
+        }
+    }
+    LaunchedEffect(lockHint) {
+        if (lockHint) {
+            delay(3_000)
+            lockHint = false
+        }
+    }
+    BackHandler(locked) { lockHint = true }
     var interaction by remember { mutableStateOf(0) }
     val proxy = remember {
         StreamProxy(client, key.url) { notice = "服务器不支持分段读取，拖动进度可能失败" }
@@ -218,7 +277,9 @@ fun PlayerScreen(model: AppModel, client: WebDavClient, key: Play, onBack: () ->
             factory = { SurfaceView(it).apply { holder.addCallback(player) } },
             modifier = Modifier.fillMaxSize(),
         )
-        PlayerGestures(
+        if (locked) {
+            Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { lockHint = true } })
+        } else PlayerGestures(
             activity = activity,
             player = player,
             onTap = { controls = !controls },
@@ -235,7 +296,19 @@ fun PlayerScreen(model: AppModel, client: WebDavClient, key: Play, onBack: () ->
             )
         }
 
-        if (controls && panel == null) {
+        if (locked && lockHint) {
+            IconButton(
+                { locked = false; controls = true },
+                Modifier.align(Alignment.CenterStart).padding(32.dp).size(56.dp)
+                    .background(Color(0x99000000), RoundedCornerShape(28.dp)),
+            ) { Icon(painterResource(R.drawable.ic_lock), "解锁", tint = Color.White) }
+        }
+        if (controls && panel == null && !locked) {
+            IconButton(
+                { locked = true; lockHint = true },
+                Modifier.align(Alignment.CenterStart).padding(32.dp).size(56.dp)
+                    .background(Color(0x99000000), RoundedCornerShape(28.dp)),
+            ) { Icon(painterResource(R.drawable.ic_unlock), "锁定屏幕", tint = Color.White) }
             Row(
                 Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color(0x80000000))
                     .safeDrawingPadding(),
@@ -295,6 +368,31 @@ fun PlayerScreen(model: AppModel, client: WebDavClient, key: Play, onBack: () ->
             }
         }
         panel?.let { PlayerPanel(it, state, player) { panel = null } }
+
+        val left = countdown
+        if (left != null && next != null && !locked) {
+            Column(
+                Modifier.align(Alignment.Center).background(Color(0xCC000000), RoundedCornerShape(16.dp))
+                    .padding(20.dp).widthIn(max = 360.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("$left 秒后播放下一个", color = Color.Gray)
+                Text(next.name, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row {
+                    TextButton({ countdown = null }) { Text("取消") }
+                    TextButton({ onNext(next) }) { Text("立即播放") }
+                }
+            }
+        } else if (state.loaded && resumedFrom > 0 && !locked) {
+            Row(
+                Modifier.align(Alignment.BottomStart).safeDrawingPadding().padding(start = 16.dp, bottom = 120.dp)
+                    .background(Color(0xCC000000), RoundedCornerShape(24.dp)).padding(start = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("已从 ${clock(resumedFrom)} 继续", color = Color.White)
+                TextButton({ player.seekTo(0.0); resumedFrom = 0.0 }) { Text("从头播放") }
+            }
+        }
     }
 }
 
@@ -412,8 +510,19 @@ private fun PlayerGestures(
     Box(
         Modifier.fillMaxSize()
             .pointerInput(Unit) {
+                var normalSpeed: Double? = null
                 detectTapGestures(
                     onTap = { onTap() },
+                    onLongPress = {
+                        normalSpeed = player.state.value.speed
+                        player.setSpeed(2.0)
+                        onHud(Hud(R.drawable.ic_speed, "2 倍速播放中"))
+                    },
+                    onPress = {
+                        tryAwaitRelease()
+                        normalSpeed?.let { player.setSpeed(it) }
+                        normalSpeed = null
+                    },
                     // 左侧后退、右侧快进、中间暂停
                     onDoubleTap = { offset ->
                         when {

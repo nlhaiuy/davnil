@@ -28,6 +28,8 @@ data class MusicState(
     val shuffle: Boolean = false,
     val repeat: Int = Player.REPEAT_MODE_OFF,
     val error: String? = null,
+    val index: Int = 0,
+    val queue: List<String> = emptyList(),
 )
 
 /** 界面侧对后台播放器的访问。 */
@@ -47,6 +49,8 @@ class Music(val player: MediaController) {
             shuffle = player.shuffleModeEnabled,
             repeat = player.repeatMode,
             error = player.playerError?.errorCodeName,
+            index = player.currentMediaItemIndex,
+            queue = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaMetadata.title.toString() },
         )
     }
 
@@ -64,6 +68,12 @@ class Music(val player: MediaController) {
             player.setMediaItems(items, index, 0)
             player.prepare()
         }
+        player.play()
+    }
+
+    fun playAt(index: Int) {
+        player.seekTo(index, 0)
+        if (player.playbackState == Player.STATE_IDLE) player.prepare()
         player.play()
     }
 

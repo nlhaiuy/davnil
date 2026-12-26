@@ -1,6 +1,29 @@
 package com.nlhaiuy.davnil.ui
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import com.nlhaiuy.davnil.data.safeFileName
+import com.nlhaiuy.davnil.transfer.Transfers
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -72,13 +95,39 @@ fun ImageScreen(model: AppModel, client: WebDavClient, key: Photo, onBack: () ->
                 Icon(painterResource(R.drawable.ic_back), "返回", tint = Color.White)
             }
         } else {
-            Gallery(remember(list) { list.sortedFor(model.sortBy) }, key.url, remember(client) { model.imageLoader(client) }, onBack)
+            Gallery(
+                remember(list) { list.sortedFor(model.sortBy) }, key.url,
+                remember(client) { model.imageLoader(client) }, client, onBack,
+            ) { entry ->
+                model.removeFromCache(key.directory, entry.url)
+                images = list.filterNot { it.url == entry.url }
+            }
         }
     }
 }
 
 @Composable
-private fun Gallery(images: List<DavEntry>, start: String, loader: ImageLoader, onBack: () -> Unit) {
+private fun Gallery(
+    images: List<DavEntry>,
+    start: String,
+    loader: ImageLoader,
+    client: WebDavClient,
+    onBack: () -> Unit,
+    onDeleted: (DavEntry) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var message by remember { mutableStateOf<String?>(null) }
+    var confirmDelete by remember { mutableStateOf<DavEntry?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val drag = remember { Animatable(0f) }
+    val dismiss = with(LocalDensity.current) { 140.dp.toPx() }
+    LaunchedEffect(message) {
+        if (message != null) {
+            delay(2_500)
+            message = null
+        }
+    }
     val activity = LocalContext.current as Activity
     val pager = rememberPagerState(images.indexOfFirst { it.url == start }.coerceAtLeast(0)) { images.size }
     var bars by remember { mutableStateOf(true) }
@@ -93,9 +142,25 @@ private fun Gallery(images: List<DavEntry>, start: String, loader: ImageLoader, 
         else insets.hide(WindowInsetsCompat.Type.systemBars())
     }
 
-    Box(Modifier.fillMaxSize()) {
+    // 未放大时竖直拖动不被缩放手势消费，向下拖过阈值即关闭
+    val draggable = rememberDraggableState { delta ->
+        scope.launch { drag.snapTo((drag.value + delta).coerceAtLeast(0f)) }
+    }
+    Box(
+        Modifier.fillMaxSize().draggable(draggable, Orientation.Vertical, onDragStopped = {
+            if (drag.value > dismiss) onBack() else drag.animateTo(0f)
+        })
+    ) {
         // 预先组合左右各一页，相邻图片提前加载
-        HorizontalPager(pager, key = { images[it].url }, beyondViewportPageCount = 1) { page ->
+        HorizontalPager(
+            pager, key = { images[it].url }, beyondViewportPageCount = 1,
+            modifier = Modifier.graphicsLayer {
+                translationY = drag.value
+                val scale = 1f - (drag.value / size.height).coerceIn(0f, 0.3f)
+                scaleX = scale
+                scaleY = scale
+            },
+        ) { page ->
             Page(images[page], loader, visible = pager.settledPage == page) { bars = !bars }
         }
         if (bars) {
@@ -112,8 +177,86 @@ private fun Gallery(images: List<DavEntry>, start: String, loader: ImageLoader, 
                     color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
+            val current = images[pager.currentPage.coerceIn(images.indices)]
+            Row(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x80000000))
+                    .safeDrawingPadding(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                IconButton({
+                    Transfers.get(context.applicationContext).download(listOf(current))
+                    message = "已加入下载队列"
+                }) { Icon(painterResource(R.drawable.ic_download), "下载", tint = Color.White) }
+                IconButton({
+                    scope.launch {
+                        busy = true
+                        try {
+                            share(context, client, current)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            message = describe(e)
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }, enabled = !busy) { Icon(painterResource(R.drawable.ic_share), "分享", tint = Color.White) }
+                IconButton({ confirmDelete = current }) {
+                    Icon(painterResource(R.drawable.ic_delete), "删除", tint = Color.White)
+                }
+            }
+        }
+        if (busy) CircularProgressIndicator(Modifier.align(Alignment.Center))
+        message?.let {
+            Text(
+                it, color = Color.White,
+                modifier = Modifier.align(Alignment.Center).background(Color(0xCC000000)).padding(16.dp),
+            )
         }
     }
+
+    confirmDelete?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text("删除这张图片？") },
+            text = { Text("${entry.name}\n\n将从云盘删除，本应用无法恢复。") },
+            confirmButton = {
+                TextButton({
+                    confirmDelete = null
+                    scope.launch {
+                        try {
+                            client.delete(entry.url)
+                            onDeleted(entry)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            message = describe(e)
+                        }
+                    }
+                }) { Text("删除") }
+            },
+            dismissButton = { TextButton({ confirmDelete = null }) { Text("取消") } },
+        )
+    }
+}
+
+/** 下载到缓存后交给系统分享。 */
+private suspend fun share(context: Context, client: WebDavClient, entry: DavEntry) {
+    val bytes = client.bytes(entry.url, 100L * 1024 * 1024)
+    val file = withContext(Dispatchers.IO) {
+        val folder = File(context.cacheDir, "share").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        File(folder, safeFileName(entry.name)).apply { writeBytes(bytes) }
+    }
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    val send = Intent(Intent.ACTION_SEND)
+        .setType("image/*")
+        .putExtra(Intent.EXTRA_STREAM, uri)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    send.clipData = ClipData.newRawUri(null, uri)
+    context.startActivity(Intent.createChooser(send, null))
 }
 
 @Composable
@@ -148,7 +291,7 @@ private fun Page(entry: DavEntry, loader: ImageLoader, visible: Boolean, onTap: 
             modifier = Modifier.fillMaxSize(),
         )
         if (failed) {
-            androidx.compose.material3.TextButton({ failed = false; attempt++ }) {
+            TextButton({ failed = false; attempt++ }) {
                 Text("加载失败，点击重试", color = Color.White)
             }
         } else if (!state.isImageDisplayed) {

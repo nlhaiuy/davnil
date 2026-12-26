@@ -174,6 +174,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         listings.keys.removeAll { it.startsWith(directory) }
     }
 
+    fun removeFromCache(directory: String, url: String) {
+        listings[directory]?.let { list -> listings[directory] = list.filterNot { it.url == url } }
+    }
+
     fun position(url: String): Double = positions.getFloat(url, 0f).toDouble()
 
     /** 已观看比例，没有记录时为 null。 */

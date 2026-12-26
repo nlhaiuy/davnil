@@ -1,6 +1,17 @@
 package com.nlhaiuy.davnil.ui
 
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -52,22 +63,55 @@ import kotlinx.coroutines.delay
 @Composable
 fun MiniPlayer(music: Music, onOpen: () -> Unit) {
     val state = music.state
+    var position by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(music, state.url, state.playing) {
+        do {
+            position = music.player.currentPosition
+            delay(1_000)
+        } while (state.playing)
+    }
     Surface(tonalElevation = 3.dp) {
-        Row(
-            Modifier.fillMaxWidth().clickable(onClick = onOpen).navigationBarsPadding()
-                .padding(start = 16.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                state.error?.let { "播放失败：$it" } ?: state.title.orEmpty(),
-                modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+        Column(Modifier.clickable(onClick = onOpen).navigationBarsPadding()) {
+            LinearProgressIndicator(
+                progress = { if (state.duration > 0) position.toFloat() / state.duration else 0f },
+                modifier = Modifier.fillMaxWidth().height(2.dp),
+                drawStopIndicator = {},
             )
-            IconButton(music::togglePause) {
-                Icon(painterResource(if (state.playing) R.drawable.ic_pause else R.drawable.ic_play), "播放或暂停")
+            Row(
+                Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Cover(state.artwork, Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)))
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(state.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val second = state.error?.let { "播放失败：$it" } ?: state.artist
+                    if (second != null) Text(
+                        second, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                IconButton(music::togglePause) {
+                    Icon(painterResource(if (state.playing) R.drawable.ic_pause else R.drawable.ic_play), "播放或暂停")
+                }
+                IconButton({ music.player.seekToNext() }) {
+                    Icon(painterResource(R.drawable.ic_next), "下一首")
+                }
             }
-            IconButton({ music.player.seekToNext() }) {
-                Icon(painterResource(R.drawable.ic_next), "下一首")
-            }
+        }
+    }
+}
+
+/** 封面；没有内嵌图片时显示音符。 */
+@Composable
+private fun Cover(artwork: ByteArray?, modifier: Modifier) {
+    val image = remember(artwork) {
+        artwork?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+    }
+    Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+        if (image != null) {
+            Image(image, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } else {
+            Icon(painterResource(R.drawable.ic_music), null, Modifier.fillMaxSize(0.5f))
         }
     }
 }
@@ -80,6 +124,7 @@ fun MusicScreen(model: AppModel, client: WebDavClient, onBack: () -> Unit) {
     var dragging by remember { mutableStateOf<Float?>(null) }
     var lyrics by remember { mutableStateOf(emptyList<LyricLine>()) }
     val url = music?.state?.url
+    var queueOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(music) {
         while (music != null) {
@@ -108,6 +153,11 @@ fun MusicScreen(model: AppModel, client: WebDavClient, onBack: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text("正在播放") },
+                actions = {
+                    IconButton({ queueOpen = true }) {
+                        Icon(painterResource(R.drawable.ic_queue), "播放列表")
+                    }
+                },
                 navigationIcon = {
                     IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), "返回") }
                 },
@@ -120,15 +170,19 @@ fun MusicScreen(model: AppModel, client: WebDavClient, onBack: () -> Unit) {
             Modifier.padding(padding).fillMaxSize().padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                val cover = remember(state.artwork) {
-                    state.artwork?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+            var showLyrics by rememberSaveable { mutableStateOf(true) }
+            Box(
+                Modifier.weight(1f).fillMaxWidth().clickable(enabled = lyrics.isNotEmpty()) { showLyrics = !showLyrics },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (showLyrics && lyrics.isNotEmpty()) {
+                    Lyrics(lyrics, position) { music.player.seekTo(it) }
+                } else {
+                    Cover(state.artwork, Modifier.padding(16.dp).aspectRatio(1f).clip(RoundedCornerShape(24.dp)))
                 }
-                when {
-                    lyrics.isNotEmpty() -> Lyrics(lyrics, position) { music.player.seekTo(it) }
-                    cover != null -> Image(cover, contentDescription = null, Modifier.fillMaxSize())
-                    else -> Icon(painterResource(R.drawable.ic_music), null, Modifier.size(128.dp))
-                }
+            }
+            if (lyrics.isNotEmpty()) TextButton({ showLyrics = !showLyrics }) {
+                Text(if (showLyrics) "显示封面" else "显示歌词")
             }
             Text(
                 state.title.orEmpty(), style = MaterialTheme.typography.titleLarge,
@@ -155,8 +209,11 @@ fun MusicScreen(model: AppModel, client: WebDavClient, onBack: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton({ music.player.shuffleModeEnabled = !state.shuffle }) {
-                    Text(if (state.shuffle) "随机" else "顺序")
+                IconButton({ music.player.shuffleModeEnabled = !state.shuffle }) {
+                    Icon(
+                        painterResource(R.drawable.ic_shuffle), if (state.shuffle) "关闭随机" else "随机播放",
+                        tint = if (state.shuffle) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                    )
                 }
                 IconButton({ music.player.seekToPrevious() }) {
                     Icon(painterResource(R.drawable.ic_previous), "上一首")
@@ -170,19 +227,39 @@ fun MusicScreen(model: AppModel, client: WebDavClient, onBack: () -> Unit) {
                 IconButton({ music.player.seekToNext() }) {
                     Icon(painterResource(R.drawable.ic_next), "下一首")
                 }
-                TextButton({
+                IconButton({
                     music.player.repeatMode = when (state.repeat) {
                         Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
                         Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
                         else -> Player.REPEAT_MODE_OFF
                     }
                 }) {
-                    Text(
+                    val one = state.repeat == Player.REPEAT_MODE_ONE
+                    Icon(
+                        painterResource(if (one) R.drawable.ic_repeat_one else R.drawable.ic_repeat),
                         when (state.repeat) {
                             Player.REPEAT_MODE_ALL -> "列表循环"
                             Player.REPEAT_MODE_ONE -> "单曲循环"
                             else -> "不循环"
-                        }
+                        },
+                        tint = if (state.repeat == Player.REPEAT_MODE_OFF) LocalContentColor.current
+                        else MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+    }
+
+    if (queueOpen && music != null) {
+        ModalBottomSheet({ queueOpen = false }) {
+            val state = music.state
+            LazyColumn(state = rememberLazyListState(state.index)) {
+                itemsIndexed(state.queue) { index, title ->
+                    Text(
+                        title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = if (index == state.index) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                        modifier = Modifier.fillMaxWidth().clickable { music.playAt(index) }
+                            .padding(horizontal = 24.dp, vertical = 14.dp),
                     )
                 }
             }
