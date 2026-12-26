@@ -3,6 +3,9 @@ package com.nlhaiuy.davnil.ui
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -19,9 +23,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
@@ -99,6 +106,7 @@ private fun Navigation(model: AppModel, client: WebDavClient) {
         }
         if (tab != null) backStack.add(tab)
     }
+    val shared by model.shared.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize()) {
     NavDisplay(
         modifier = Modifier.weight(1f)
@@ -129,6 +137,20 @@ private fun Navigation(model: AppModel, client: WebDavClient) {
             entry<Play> { key -> PlayerScreen(model, client, key, ::back) }
         },
     )
+    // 分享进来的文件：浏览到目标文件夹后确认上传
+    val folder = top as? Browse
+    if (shared.isNotEmpty() && showTabs) Surface(tonalElevation = 6.dp) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (shared.size == 1) shared[0].name else "${shared.size} 个待上传文件",
+                Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            TextButton(model::discardShared) { Text("取消") }
+            TextButton({ folder?.let { model.uploadShared(it.directory) } }, enabled = folder != null) {
+                Text("上传到这里")
+            }
+        }
+    }
     if (showMini) Box(Modifier.consumeWindowInsets(WindowInsets.navigationBars)) {
         MiniPlayer(music!!) {
             if (backStack.lastOrNull() != NowPlaying) backStack.add(NowPlaying)

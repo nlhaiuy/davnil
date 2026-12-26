@@ -31,6 +31,10 @@ val DavEntry.cacheKey: String get() = "$url|$size|$modified"
 
 fun isValidName(name: String): Boolean = name.isNotBlank() && '/' !in name && name != "." && name != ".."
 
+/** 用作本地文件名时去掉路径分隔符和特殊目录名。 */
+fun safeFileName(name: String): String =
+    name.replace('/', '_').replace('\\', '_').takeUnless { it.isBlank() || it == "." || it == ".." } ?: "file"
+
 /** 重名时得到 "name (1).ext"。 */
 fun uniqueName(name: String, taken: Set<String>): String {
     if (name !in taken) return name

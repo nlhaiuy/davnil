@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.UUID
 
 enum class Status { QUEUED, RUNNING, DONE, FAILED }
@@ -35,6 +36,8 @@ data class Transfer(
     val etag: String? = null,
     /** 上传是否已经向服务器写过数据。 */
     val started: Boolean = false,
+    /** 下载文件夹时，相对 Download/davnil 的子目录。 */
+    val folder: String = "",
 )
 
 /** 传输队列。只在主线程修改，持久化后应用被回收也不丢。 */
@@ -55,6 +58,23 @@ class Transfers private constructor(private val context: Context) {
         }
     )
 
+    fun downloadTree(files: List<Pair<DavEntry, String>>) = add(
+        files.map { (entry, folder) ->
+            Transfer(
+                upload = false, name = entry.name, remote = entry.url, total = entry.size ?: -1, folder = folder,
+            )
+        }
+    )
+
+    /** 删除为分享上传复制的临时文件。 */
+    internal fun deleteStagedCopy(item: Transfer) {
+        if (!item.upload) return
+        val uri = Uri.parse(item.local ?: return)
+        if (uri.scheme != "file") return
+        val file = File(uri.path ?: return)
+        if (file.parentFile?.parentFile == File(context.filesDir, "shared")) file.parentFile?.deleteRecursively()
+    }
+
     fun upload(files: List<Uri>, directory: String) = add(
         files.map { uri ->
             // 应用重启后仍能读取源文件
@@ -62,7 +82,7 @@ class Transfers private constructor(private val context: Context) {
                 context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             var name = uri.lastPathSegment?.substringAfterLast('/') ?: "file"
-            var size = -1L
+            var size = if (uri.scheme == "file") File(uri.path!!).length() else -1L
             context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) {
                     val n = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
@@ -89,6 +109,7 @@ class Transfers private constructor(private val context: Context) {
     fun remove(id: String) {
         val item = find(id) ?: return
         cancelRunning?.invoke(id)
+        deleteStagedCopy(item)
         _items.update { list -> list.filterNot { it.id == id } }
         // 未下载完的文件不保留
         if (!item.upload && item.status != Status.DONE) item.local?.let {
@@ -138,7 +159,7 @@ class Transfers private constructor(private val context: Context) {
                     .put("id", it.id).put("upload", it.upload).put("name", it.name).put("remote", it.remote)
                     .put("local", it.local).put("total", it.total).put("done", it.done)
                     .put("status", it.status.name).put("error", it.error).put("etag", it.etag)
-                    .put("started", it.started)
+                    .put("started", it.started).put("folder", it.folder)
             )
         }
         prefs.edit().putString("items", array.toString()).apply()
@@ -157,6 +178,7 @@ class Transfers private constructor(private val context: Context) {
                 // 上次运行中被中断的任务重新排队
                 status = if (status == Status.RUNNING) Status.QUEUED else status,
                 error = text("error"), etag = text("etag"), started = o.getBoolean("started"),
+                folder = o.optString("folder"),
             )
         }
     }.getOrDefault(emptyList())

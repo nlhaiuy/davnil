@@ -17,6 +17,7 @@ import com.nlhaiuy.davnil.R
 import com.nlhaiuy.davnil.data.CredentialStore
 import com.nlhaiuy.davnil.data.HttpStatusException
 import com.nlhaiuy.davnil.data.WebDavClient
+import com.nlhaiuy.davnil.data.safeFileName
 import com.nlhaiuy.davnil.data.uniqueName
 import com.nlhaiuy.davnil.ui.describe
 import kotlinx.coroutines.CancellationException
@@ -109,7 +110,10 @@ class TransferService : JobService() {
             val item = transfers.find(id) ?: return
             if (item.upload) upload(client, http, item) else download(client, http, item)
             transfers.change(id) { it.copy(status = Status.DONE, done = it.total.coerceAtLeast(it.done)) }
-            if (item.upload) transfers.uploadFinished()
+            if (item.upload) {
+                transfers.deleteStagedCopy(item)
+                transfers.uploadFinished()
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -168,9 +172,11 @@ class TransferService : JobService() {
                 contentResolver.openFileDescriptor(target!!, "r")!!.use { it.statSize }
             }.getOrElse { target = null; 0L }
         }
-        val destination = target ?: createDownload(item.name).also { uri ->
+        val destination = target ?: createDownload(item.name, item.folder).also { uri ->
             transfers.change(item.id) { it.copy(local = uri.toString()) }
         }
+        // 内容已完整时再请求续传只会得到 416
+        if (offset > 0 && offset == item.total && item.etag != null) offset = 0
         val request = client.request(item.remote.toHttpUrl())
             .header("Accept-Encoding", "identity")
             .apply {
@@ -211,11 +217,11 @@ class TransferService : JobService() {
         )
     }
 
-    private fun createDownload(name: String): Uri {
+    private fun createDownload(name: String, folder: String): Uri {
         val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.DISPLAY_NAME, safeFileName(name))
             put(MediaStore.Downloads.MIME_TYPE, mimeType(name))
-            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/davnil")
+            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/davnil/$folder".trimEnd('/'))
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
         return contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)

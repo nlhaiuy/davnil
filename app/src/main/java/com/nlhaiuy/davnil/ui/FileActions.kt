@@ -167,15 +167,14 @@ fun rememberFileActions(
         newFolder = { dialog = FileDialog.NewFolder },
         upload = { picker.launch(arrayOf("*/*")) },
         download = { entries ->
-            val files = entries.filter { !it.isDirectory }
-            transfers.download(files)
-            scope.launch {
-                snackbar.showSnackbar(
-                    if (files.size == entries.size) "已加入下载队列" else "暂不支持下载文件夹，只加入了 ${files.size} 个文件"
-                )
+            askNotification()
+            perform("加入下载队列", entries) { entry ->
+                if (entry.isDirectory) {
+                    transfers.downloadTree(model.collectFiles(client, entry))
+                } else {
+                    transfers.download(listOf(entry))
+                }
             }
-            if (files.isNotEmpty()) askNotification()
-            scope.launch { onDone() }
         },
         rename = { dialog = FileDialog.Rename(it) },
         move = { dialog = FileDialog.PickTarget(it, copy = false) },

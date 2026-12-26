@@ -6,6 +6,7 @@ import com.nlhaiuy.davnil.data.SortBy
 import com.nlhaiuy.davnil.data.sortedFor
 import com.nlhaiuy.davnil.data.WebDavClient
 import com.nlhaiuy.davnil.data.parseMultistatus
+import com.nlhaiuy.davnil.data.safeFileName
 import com.nlhaiuy.davnil.data.uniqueName
 import com.nlhaiuy.davnil.player.StreamProxy
 import com.nlhaiuy.davnil.player.matchSubtitles
@@ -121,5 +122,12 @@ class CoreTest {
         )
         assertEquals(listOf("dir", "a", "b"), list.sortedFor(SortBy.NEWEST).map { it.name })
         assertEquals(listOf("dir", "b", "a"), list.sortedFor(SortBy.LARGEST).map { it.name })
+    }
+
+    @Test
+    fun localNamesCannotEscapeFolder() {
+        assertEquals("file", safeFileName(".."))
+        assertEquals(".._a", safeFileName("../a"))
+        assertEquals("歌曲.mp3", safeFileName("歌曲.mp3"))
     }
 }

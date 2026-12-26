@@ -2,6 +2,8 @@ package com.nlhaiuy.davnil
 
 import android.app.Application
 import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import coil3.ImageLoader
@@ -13,6 +15,7 @@ import com.nlhaiuy.davnil.data.Account
 import com.nlhaiuy.davnil.data.CredentialStore
 import com.nlhaiuy.davnil.data.DavEntry
 import com.nlhaiuy.davnil.data.SortBy
+import com.nlhaiuy.davnil.data.safeFileName
 import com.nlhaiuy.davnil.data.WebDavClient
 import com.nlhaiuy.davnil.transfer.Transfers
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +24,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okio.Path.Companion.toOkioPath
+import java.io.File
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /** 整个应用共用的状态：当前账户、目录缓存、播放进度。 */
@@ -85,6 +90,58 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private val _shared = MutableStateFlow(emptyList<File>())
+    val shared = _shared.asStateFlow()
+
+    /** 分享来的文件先复制到应用内：对方给的读取权限只在短时间内有效。 */
+    fun acceptShare(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        val context = getApplication<Application>()
+        viewModelScope.launch {
+            val files = withContext(Dispatchers.IO) {
+                uris.mapNotNull { uri ->
+                    runCatching {
+                        var name: String? = null
+                        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                            ?.use { if (it.moveToFirst()) name = it.getString(0) }
+                        val safe = safeFileName(name ?: uri.lastPathSegment ?: "file")
+                        val folder = context.filesDir.resolve("shared/${UUID.randomUUID()}").apply { mkdirs() }
+                        val file = folder.resolve(safe)
+                        context.contentResolver.openInputStream(uri)!!.use { input ->
+                            file.outputStream().use { input.copyTo(it) }
+                        }
+                        file
+                    }.getOrNull()
+                }
+            }
+            _shared.value += files
+        }
+    }
+
+    fun uploadShared(directory: String) {
+        Transfers.get(getApplication()).upload(_shared.value.map(Uri::fromFile), directory)
+        _shared.value = emptyList()
+    }
+
+    fun discardShared() {
+        _shared.value.forEach { it.parentFile?.deleteRecursively() }
+        _shared.value = emptyList()
+    }
+
+    /** 列出文件夹内全部文件，返回 (文件, 相对目录)。 */
+    suspend fun collectFiles(
+        client: WebDavClient,
+        folder: DavEntry,
+        path: String = safeFileName(folder.name),
+        depth: Int = 0,
+    ): List<Pair<DavEntry, String>> {
+        require(depth < 20) { "文件夹层级过深" }
+        return client.list(folder.url).flatMap {
+            if (it.isDirectory) collectFiles(client, it, "$path/${safeFileName(it.name)}", depth + 1)
+            else listOf(it to path)
+        }
+    }
+
     /** 用列出根目录来验证账户，成功才保存。 */
     suspend fun login(account: Account) {
         val candidate = WebDavClient(account)
@@ -96,6 +153,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun logout() {
+        discardShared()
         Transfers.get(getApplication()).clear()
         store.clear()
         positions.edit().clear().apply()
