@@ -246,7 +246,7 @@ private fun PlayerContent(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            notice = "$label加载失败：${describe(e)}"
+            notice = "${label}加载失败：${describe(e)}"
             null
         }
         val siblings = attempt("字幕列表") { model.cached(key.directory) ?: model.refresh(client, key.directory) }
