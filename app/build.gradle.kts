@@ -19,6 +19,18 @@ android {
         ndk { abiFilters += "arm64-v8a" }
     }
 
+    // 密钥只通过环境变量传入，不进仓库
+    val keystore = System.getenv("KEYSTORE_FILE")
+    if (keystore != null) {
+        signingConfigs.create("release") {
+            storeFile = file(keystore)
+            storePassword = System.getenv("KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("KEY_ALIAS")
+            keyPassword = System.getenv("KEY_PASSWORD")
+        }
+        buildTypes.getByName("release").signingConfig = signingConfigs.getByName("release")
+    }
+
     buildFeatures { compose = true }
 
     compileOptions {

@@ -22,14 +22,37 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: "9.9.4"
-      # 固定调试签名，新版 APK 才能覆盖安装
-      - uses: actions/cache@v5
-        with:
-          path: ~/.android/debug.keystore
-          key: debug-keystore-v1
-      - run: gradle --no-daemon testDebugUnitTest assembleDebug
+      # 仓库公开，日志只能输出状态，不能输出密钥内容
+      - name: 准备签名密钥
+        env:
+          STORE: ${{ secrets.qianming }}
+          STORE_PASSWORD: ${{ secrets.QIANMING_PASSWORD }}
+          KEY_PASSWORD_SECRET: ${{ secrets.QIANMING_KEY_PASSWORD }}
+        run: |
+          skip() { echo "::warning::$1，本次改用调试签名"; exit 0; }
+          [ -n "$STORE" ] || skip "没有读到 Secret qianming"
+          file="$RUNNER_TEMP/release.keystore"
+          printf '%s' "$STORE" | base64 -di > "$file" 2>/dev/null || skip "qianming 不是 Base64 编码的密钥文件"
+          [ -n "$STORE_PASSWORD" ] || skip "缺少 Secret QIANMING_PASSWORD"
+          list=$(keytool -J-Duser.language=en -list -v -keystore "$file" -storepass:env STORE_PASSWORD 2>/dev/null) \
+            || skip "密钥库打不开（文件格式或密码不对）"
+          alias=$(printf '%s\n' "$list" | grep -B3 'PrivateKeyEntry' | sed -n 's/^Alias name: //p' | head -n1)
+          [ -n "$alias" ] || skip "密钥库里没有私钥"
+          echo "::add-mask::$alias"
+          {
+            echo "KEYSTORE_FILE=$file"
+            echo "KEY_ALIAS=$alias"
+          } >> "$GITHUB_ENV"
+          echo "签名密钥可用"
+      - name: 构建
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.QIANMING_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.QIANMING_KEY_PASSWORD || secrets.QIANMING_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_FILE" ]; then variant=Release; else variant=Debug; fi
+          gradle --no-daemon testDebugUnitTest "assemble$variant"
       - uses: actions/upload-artifact@v6
         with:
-          name: davnil-debug
-          path: app/build/outputs/apk/debug/*.apk
+          name: davnil-apk
+          path: app/build/outputs/apk/*/*.apk
           if-no-files-found: error
