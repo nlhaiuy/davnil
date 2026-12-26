@@ -15,6 +15,7 @@ import android.webkit.MimeTypeMap
 import com.nlhaiuy.davnil.MainActivity
 import com.nlhaiuy.davnil.R
 import com.nlhaiuy.davnil.data.CredentialStore
+import com.nlhaiuy.davnil.data.Diagnostics
 import com.nlhaiuy.davnil.data.HttpStatusException
 import com.nlhaiuy.davnil.data.WebDavClient
 import com.nlhaiuy.davnil.data.safeFileName
@@ -119,6 +120,7 @@ class TransferService : JobService() {
         } catch (e: Exception) {
             // 取消引起的网络异常不算失败
             coroutineContext.ensureActive()
+            Diagnostics.record("传输", "${e.javaClass.simpleName}: ${e.message}")
             transfers.change(id) { it.copy(status = Status.FAILED, error = describe(e)) }
         }
     }

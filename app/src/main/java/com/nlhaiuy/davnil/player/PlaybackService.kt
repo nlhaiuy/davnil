@@ -5,6 +5,8 @@ import android.content.Intent
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -14,6 +16,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.nlhaiuy.davnil.MainActivity
 import com.nlhaiuy.davnil.data.CredentialStore
+import com.nlhaiuy.davnil.data.Diagnostics
 import com.nlhaiuy.davnil.data.WebDavClient
 import okhttp3.Call
 
@@ -42,6 +45,10 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
+        player.addListener(object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) =
+                Diagnostics.record("音乐", "${error.errorCodeName}: ${error.cause}")
+        })
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )

@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.view.SurfaceHolder
+import com.nlhaiuy.davnil.data.Diagnostics
 import dev.jdtech.mpv.MPVLib
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -70,6 +71,11 @@ class MpvPlayer(context: Context) : SurfaceHolder.Callback, MPVLib.EventObserver
         mpv.init()
         mpv.setOptionString("force-window", "no")
         mpv.addObserver(this)
+        mpv.addLogObserver(object : MPVLib.LogObserver {
+            override fun logMessage(prefix: String, level: Int, text: String) {
+                if (level <= MPVLib.MpvLogLevel.MPV_LOG_LEVEL_ERROR) Diagnostics.record("视频/$prefix", text)
+            }
+        })
         mpv.observeProperty("time-pos", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
         mpv.observeProperty("duration", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
         mpv.observeProperty("speed", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
@@ -193,6 +199,7 @@ class MpvPlayer(context: Context) : SurfaceHolder.Callback, MPVLib.EventObserver
 
     override fun eventEndFile(reason: Int, error: Int) {
         if (reason == MPVLib.MpvEndFileReason.MPV_END_FILE_REASON_ERROR) {
+            Diagnostics.record("视频", "播放失败，mpv 错误 $error")
             _state.update { it.copy(error = "播放失败（mpv 错误 $error）") }
         }
     }

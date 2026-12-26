@@ -1,8 +1,14 @@
 package com.nlhaiuy.davnil.ui
 
+import com.nlhaiuy.davnil.data.Diagnostics
 import com.nlhaiuy.davnil.data.HttpStatusException
 
-fun describe(error: Exception): String = when {
+fun describe(error: Exception): String {
+    Diagnostics.record("错误", "${error.javaClass.simpleName}: ${error.message}")
+    return message(error)
+}
+
+private fun message(error: Exception): String = when {
     error is HttpStatusException && error.code == 401 -> "认证失败：请检查连接 ID 和应用密码"
     error is HttpStatusException && error.code == 404 -> "路径不存在"
     error is HttpStatusException && error.code == 405 -> "同名项目已存在，或服务器不允许此操作"

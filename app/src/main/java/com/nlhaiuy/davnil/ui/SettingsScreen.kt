@@ -1,5 +1,7 @@
 package com.nlhaiuy.davnil.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -32,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.nlhaiuy.davnil.AppModel
+import com.nlhaiuy.davnil.data.Diagnostics
 import com.nlhaiuy.davnil.data.WebDavClient
 import com.nlhaiuy.davnil.player.SubtitleStyle
 import kotlinx.coroutines.launch
@@ -49,6 +52,8 @@ fun SettingsScreen(model: AppModel, client: WebDavClient) {
     var cache by remember { mutableLongStateOf(-1L) }
     var confirmLogout by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { cache = model.cacheSize() }
+    var log by remember { mutableStateOf<String?>(null) }
+    val clipboard = remember { context.getSystemService(ClipboardManager::class.java) }
 
     Scaffold(topBar = { TopAppBar(title = { Text("设置") }) }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -88,6 +93,11 @@ fun SettingsScreen(model: AppModel, client: WebDavClient) {
                 },
             )
             ListItem(
+                headlineContent = { Text("错误日志") },
+                supportingContent = { Text("闪退或出错后，在这里复制内容") },
+                modifier = Modifier.clickable { log = Diagnostics.read() },
+            )
+            ListItem(
                 headlineContent = { Text("后台运行") },
                 supportingContent = { Text("息屏后音乐或传输中断时，在这里允许后台运行并关闭电池限制") },
                 modifier = Modifier.clickable {
@@ -100,6 +110,26 @@ fun SettingsScreen(model: AppModel, client: WebDavClient) {
                 },
             )
         }
+    }
+
+    log?.let { text ->
+        AlertDialog(
+            onDismissRequest = { log = null },
+            title = { Text("错误日志") },
+            text = { Text(text.ifEmpty { "暂无记录" }.takeLast(4000), Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = {
+                TextButton({
+                    clipboard.setPrimaryClip(ClipData.newPlainText("davnil", text))
+                    log = null
+                }, enabled = text.isNotEmpty()) { Text("复制") }
+            },
+            dismissButton = {
+                TextButton({
+                    Diagnostics.clear()
+                    log = null
+                }) { Text("清空") }
+            },
+        )
     }
 
     if (confirmLogout) AlertDialog(
