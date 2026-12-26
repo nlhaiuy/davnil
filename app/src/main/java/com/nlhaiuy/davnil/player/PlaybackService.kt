@@ -1,5 +1,9 @@
 package com.nlhaiuy.davnil.player
 
+import android.net.Uri
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.ResolvingDataSource
+import com.nlhaiuy.davnil.data.Offline
 import androidx.media3.datasource.cache.CacheDataSource
 import android.os.SystemClock
 import kotlinx.coroutines.flow.collectLatest
@@ -44,11 +48,18 @@ class PlaybackService : MediaSessionService() {
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(
                 DefaultMediaSourceFactory(this).setDataSourceFactory(
-                    // 缓存里有的部分直接读本机，离线也能播
-                    CacheDataSource.Factory()
-                        .setCache(AudioCache.get(this))
-                        .setUpstreamDataSourceFactory(OkHttpDataSource.Factory(calls))
-                        .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                    // 依次尝试：离线文件、歌曲缓存、服务器
+                    ResolvingDataSource.Factory(
+                        DefaultDataSource.Factory(
+                            this,
+                            CacheDataSource.Factory()
+                                .setCache(AudioCache.get(this))
+                                .setUpstreamDataSourceFactory(OkHttpDataSource.Factory(calls))
+                                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR),
+                        )
+                    ) { spec ->
+                        Offline.file(this, spec.uri.toString())?.let { spec.withUri(Uri.fromFile(it)) } ?: spec
+                    }
                 )
             )
             .setAudioAttributes(

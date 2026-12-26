@@ -1,5 +1,8 @@
 package com.nlhaiuy.davnil.ui
 
+import com.nlhaiuy.davnil.data.Offline
+import com.nlhaiuy.davnil.data.isVideo
+import com.nlhaiuy.davnil.player.matchSubtitles
 import androidx.activity.result.PickVisualMediaRequest
 import android.Manifest
 import android.content.pm.PackageManager
@@ -67,6 +70,8 @@ class FileActions internal constructor(
     val newFolder: () -> Unit,
     val upload: () -> Unit,
     val uploadMedia: () -> Unit,
+    val saveOffline: (DavEntry) -> Unit,
+    val removeOffline: (DavEntry) -> Unit,
     val download: (List<DavEntry>) -> Unit,
     val rename: (DavEntry) -> Unit,
     val move: (List<DavEntry>) -> Unit,
@@ -203,6 +208,25 @@ fun rememberFileActions(
                 } else {
                     transfers.download(listOf(entry))
                 }
+            }
+        },
+        saveOffline = { entry ->
+            askNotification()
+            perform("加入离线队列", listOf(entry)) {
+                if (it.isDirectory) {
+                    transfers.saveOffline(model.collectFiles(client, it).map { pair -> pair.first })
+                } else {
+                    // 视频连同字幕一起保存
+                    val subtitles = if (it.isVideo) matchSubtitles(it, model.cached(directory).orEmpty()) else emptyList()
+                    transfers.saveOffline(listOf(it) + subtitles)
+                }
+            }
+        },
+        removeOffline = { entry ->
+            Offline.remove(context, entry.url)
+            scope.launch {
+                onDone()
+                snackbar.showSnackbar("已移除离线文件")
             }
         },
         rename = { dialog = FileDialog.Rename(it) },
@@ -359,6 +383,7 @@ fun SelectionBottomBar(selected: List<DavEntry>, actions: FileActions) {
 @Composable
 fun EntryMenu(entry: DavEntry, actions: FileActions, favorite: Boolean, onFavorite: () -> Unit) {
     var open by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     Box {
         IconButton({ open = true }) { Icon(painterResource(R.drawable.ic_more), "更多操作") }
         DropdownMenu(open, { open = false }) {
@@ -368,6 +393,11 @@ fun EntryMenu(entry: DavEntry, actions: FileActions, favorite: Boolean, onFavori
             }
             if (entry.isDirectory) item(if (favorite) "取消收藏" else "收藏", onFavorite)
             item("下载") { actions.download(listOf(entry)) }
+            if (!entry.isDirectory && Offline.file(context, entry.url) != null) {
+                item("移除离线") { actions.removeOffline(entry) }
+            } else {
+                item("离线保存") { actions.saveOffline(entry) }
+            }
             item("移动") { actions.move(listOf(entry)) }
             item("复制") { actions.copy(listOf(entry)) }
             item("重命名") { actions.rename(entry) }

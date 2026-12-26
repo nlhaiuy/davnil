@@ -1,5 +1,7 @@
 package com.nlhaiuy.davnil.transfer
 
+import com.nlhaiuy.davnil.data.Offline
+import java.io.File
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -177,7 +179,11 @@ class TransferService : JobService() {
                 contentResolver.openFileDescriptor(target!!, "r")!!.use { it.statSize }
             }.getOrElse { target = null; 0L }
         }
-        val destination = target ?: createDownload(item.name, item.folder).also { uri ->
+        val destination = target ?: if (item.offline) {
+            // 先写到 .part，完整后再改名
+            Offline.folder(this).mkdirs()
+            Uri.fromFile(File(Offline.target(this, item.remote).path + ".part"))
+        } else createDownload(item.name, item.folder).also { uri ->
             transfers.change(item.id) { it.copy(local = uri.toString()) }
         }
         // 内容已完整时再请求续传只会得到 416
@@ -217,9 +223,14 @@ class TransferService : JobService() {
                 }
             }
         }
-        contentResolver.update(
-            destination, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null,
-        )
+        if (item.offline) {
+            val part = File(destination.path!!)
+            if (!part.renameTo(Offline.target(this, item.remote))) throw IOException("无法保存离线文件")
+        } else {
+            contentResolver.update(
+                destination, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null,
+            )
+        }
     }
 
     private fun createDownload(name: String, folder: String): Uri {

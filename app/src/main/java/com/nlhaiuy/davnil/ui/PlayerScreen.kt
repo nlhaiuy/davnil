@@ -1,5 +1,6 @@
 package com.nlhaiuy.davnil.ui
 
+import com.nlhaiuy.davnil.data.Offline
 import com.nlhaiuy.davnil.player.FolderPreferences
 import com.nlhaiuy.davnil.data.Place
 import android.app.Activity
@@ -248,7 +249,7 @@ private fun PlayerContent(
             }
             subtitles = matchSubtitles(video, siblings).mapIndexed { index, entry ->
                 val file = File(folder, "$index.${entry.name.substringAfterLast('.')}")
-                file.writeBytes(toUtf8(client.bytes(entry.url, MAX_SUBTITLE)))
+                file.writeBytes(toUtf8(Offline.file(context, entry.url)?.readBytes() ?: client.bytes(entry.url, MAX_SUBTITLE)))
                 file to entry.name
             }
         } catch (e: CancellationException) {
@@ -256,7 +257,8 @@ private fun PlayerContent(
         } catch (e: Exception) {
             notice = "字幕加载失败：${describe(e)}"
         }
-        player.load(proxy.url, model.position(key.url), subtitles)
+        val local = Offline.file(context, key.url)
+        player.load(local?.path ?: proxy.url, model.position(key.url), subtitles)
     }
 
     // 定期记录进度，应用被系统清理时不至于丢失

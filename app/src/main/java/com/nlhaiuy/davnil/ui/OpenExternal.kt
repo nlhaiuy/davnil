@@ -1,5 +1,6 @@
 package com.nlhaiuy.davnil.ui
 
+import com.nlhaiuy.davnil.data.Offline
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
@@ -20,7 +21,8 @@ suspend fun openExternally(context: Context, client: WebDavClient, entry: DavEnt
         mkdirs()
     }
     val file = File(folder, safeFileName(entry.name))
-    client.saveTo(entry.url, file)
+    val local = Offline.file(context, entry.url, entry.size)
+    if (local != null) local.copyTo(file) else client.saveTo(entry.url, file)
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
     val type = MimeTypeMap.getSingleton()
         .getMimeTypeFromExtension(entry.name.substringAfterLast('.', "").lowercase()) ?: "*/*"

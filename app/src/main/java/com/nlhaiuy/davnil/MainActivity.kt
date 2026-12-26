@@ -20,6 +20,19 @@ class MainActivity : ComponentActivity() {
         setContent { DavnilApp() }
     }
 
+    override fun onStart() {
+        super.onStart()
+        model.onReturn()
+        // 启用应用锁时，最近任务列表不显示内容
+        setRecentsScreenshotEnabled(!model.appLock)
+    }
+
+    override fun onStop() {
+        // 已锁定时不刷新离开时间
+        if (!model.locked.value) model.onLeave()
+        super.onStop()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         receiveShare(intent)

@@ -1,5 +1,9 @@
 package com.nlhaiuy.davnil.ui
 
+import androidx.compose.runtime.produceState
+import com.nlhaiuy.davnil.data.Offline
+import com.nlhaiuy.davnil.data.VideoThumbnails
+import java.io.File
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.foundation.layout.widthIn
@@ -141,6 +145,8 @@ fun BrowserScreen(
     val selected = entries.orEmpty().filter { it.url in selection }
     BackHandler(selection.isNotEmpty()) { selection = emptySet() }
     fun toggle(entry: DavEntry) {
+        // 搜索子文件夹的结果只用于打开
+        if (entries.orEmpty().none { it.url == entry.url }) return
         selection = if (entry.url in selection) selection - entry.url else selection + entry.url
     }
     DisposableEffect(selection.isNotEmpty()) {
@@ -175,9 +181,26 @@ fun BrowserScreen(
     var sortMenu by remember { mutableStateOf(false) }
     // null 表示未在搜索
     var query by rememberSaveable { mutableStateOf<String?>(null) }
-    val shown = remember(entries, sort, query) {
-        entries?.sortedFor(sort)?.filter { query == null || it.name.contains(query.orEmpty().trim(), ignoreCase = true) }
+    // 子文件夹搜索的结果；改动关键词后失效
+    var deep by remember(query) { mutableStateOf<List<DavEntry>?>(null) }
+    var searching by remember(query) { mutableStateOf(false) }
+    val shown = remember(entries, sort, query, deep) {
+        deep?.sortedFor(sort) ?: entries?.sortedFor(sort)
+            ?.filter { query == null || it.name.contains(query.orEmpty().trim(), ignoreCase = true) }
     }
+    LaunchedEffect(query, searching) {
+        if (!searching) return@LaunchedEffect
+        try {
+            deep = model.search(client, key.directory, query.orEmpty().trim())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            snackbar.showSnackbar(describe(e))
+        }
+        searching = false
+    }
+    // 搜索结果可能来自子目录
+    fun parentOf(url: String) = url.trimEnd('/').substringBeforeLast('/') + "/"
     BackHandler(query != null && selection.isEmpty()) { query = null }
     // 返回本页时重新读取，各层目录的设置保持一致
     var resumes by remember { mutableIntStateOf(0) }
@@ -199,10 +222,12 @@ fun BrowserScreen(
         when {
             selection.isNotEmpty() -> toggle(entry)
             entry.isDirectory -> onOpen(Browse(entry.url, entry.name))
-            entry.isVideo -> onOpen(Play(key.directory, entry.url, entry.name))
-            entry.isImage -> onOpen(Photo(key.directory, entry.url))
+            entry.isVideo -> onOpen(Play(parentOf(entry.url), entry.url, entry.name))
+            entry.isImage -> onOpen(Photo(parentOf(entry.url), entry.url))
             // 同一文件夹里的音频就是播放列表
-            entry.isAudio -> music?.playFolder(shown.orEmpty().filter { it.isAudio }, entry.url)
+            entry.isAudio -> music?.playFolder(
+                shown.orEmpty().filter { it.isAudio && parentOf(it.url) == parentOf(entry.url) }, entry.url,
+            )
             entry.name.substringAfterLast('.', "").lowercase() in textExtensions && (entry.size ?: 0) <= 1024 * 1024 ->
                 onOpen(TextFile(entry.url, entry.name))
             opening == null -> opening = scope.launch {
@@ -289,6 +314,12 @@ fun BrowserScreen(
                 },
             )
             PathBar(client, key.directory, onJump)
+            if (!query.isNullOrBlank() && selection.isEmpty()) {
+                if (searching) LinearProgressIndicator(Modifier.fillMaxWidth())
+                else if (deep == null) TextButton({ searching = true }, Modifier.padding(start = 8.dp)) {
+                    Text("同时搜索子文件夹")
+                }
+            }
             // 根目录显示收藏和最近观看
             if (!canGoBack && query == null && selection.isEmpty() && (favorites.isNotEmpty() || recent.isNotEmpty())) {
                 Row(
@@ -340,7 +371,7 @@ fun BrowserScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Thumbnail(
-                                entry, loader, allowNetwork,
+                                client, entry, loader, allowNetwork,
                                 Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp)),
                             )
                             Text(
@@ -358,8 +389,12 @@ fun BrowserScreen(
                             if (entry.isVideo) model.progress(entry.url) else null
                         }
                         val watched = remember(entry.url, resumes) { entry.isVideo && model.watched(entry.url) }
+                        val offline = remember(entry.url, resumes, entries) {
+                            !entry.isDirectory && Offline.file(context, entry.url, entry.size) != null
+                        }
                         EntryRow(
-                            entry, loader, allowNetwork,
+                            client, entry, loader, allowNetwork,
+                            offline = offline,
                             selected = entry.url in selection,
                             playing = music?.state?.url == entry.url,
                             progress = progress,
@@ -367,7 +402,9 @@ fun BrowserScreen(
                             onClick = { open(entry) },
                             onLongClick = { toggle(entry) },
                         ) {
-                            if (selection.isEmpty()) {
+                            if (deep != null) {
+                                // 子文件夹结果不提供文件操作
+                            } else if (selection.isEmpty()) {
                                 EntryMenu(entry, actions, favorites.any { it.url == entry.url }) {
                                     toggleFavorite(entry.url, entry.name)
                                 }
@@ -447,6 +484,7 @@ private fun ErrorPage(message: String, onRetry: () -> Unit) {
 
 @Composable
 private fun EntryRow(
+    client: WebDavClient,
     entry: DavEntry,
     loader: ImageLoader,
     allowNetwork: Boolean,
@@ -454,6 +492,7 @@ private fun EntryRow(
     playing: Boolean,
     progress: Float?,
     watched: Boolean,
+    offline: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     trailing: @Composable () -> Unit,
@@ -463,6 +502,7 @@ private fun EntryRow(
         entry.size?.takeIf { !entry.isDirectory }?.let { Formatter.formatShortFileSize(context, it) },
         entry.modifiedDay,
         "已看".takeIf { watched },
+        "已离线".takeIf { offline },
     ).joinToString(" · ")
     ListItem(
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -482,7 +522,7 @@ private fun EntryRow(
             }
         },
         leadingContent = {
-            Thumbnail(entry, loader, allowNetwork, Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)))
+            Thumbnail(client, entry, loader, allowNetwork, Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)))
         },
         trailingContent = trailing,
         modifier = Modifier.selectable(selected, onClick, onLongClick),
@@ -497,7 +537,7 @@ private fun Modifier.selectable(selected: Boolean, onClick: () -> Unit, onLongCl
 
 /** 图片显示缩略图；未加载出来时显示类型图标。只有可见项会发起请求。 */
 @Composable
-private fun Thumbnail(entry: DavEntry, loader: ImageLoader, allowNetwork: Boolean, modifier: Modifier) {
+private fun Thumbnail(client: WebDavClient, entry: DavEntry, loader: ImageLoader, allowNetwork: Boolean, modifier: Modifier) {
     val context = LocalContext.current
     val icon = when {
         entry.isDirectory -> R.drawable.ic_folder
@@ -508,6 +548,20 @@ private fun Thumbnail(entry: DavEntry, loader: ImageLoader, allowNetwork: Boolea
     var shown by remember(entry.cacheKey) { mutableStateOf(false) }
     Box(modifier, contentAlignment = Alignment.Center) {
         if (!shown) Icon(painterResource(icon), contentDescription = null, Modifier.size(32.dp))
+        if (entry.isVideo) {
+            // 视频只在不计流量的网络上生成缩略图
+            val frame by produceState<File?>(null, entry.cacheKey, allowNetwork) {
+                val unmetered = !context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
+                value = VideoThumbnails.get(context, client, entry, unmetered)
+            }
+            frame?.let {
+                AsyncImage(
+                    model = it, imageLoader = loader, contentDescription = null,
+                    contentScale = ContentScale.Crop, onSuccess = { shown = true },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
         if (entry.isImage) {
             // 标准 WebDAV 没有缩略图接口，过大的原图不自动下载
             val download = allowNetwork && (entry.size ?: 0) <= MAX_THUMBNAIL_SOURCE

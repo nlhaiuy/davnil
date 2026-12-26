@@ -140,9 +140,13 @@ fun DavnilApp() {
                     prefs.edit().putLong("checked", System.currentTimeMillis()).apply()
                 }
             }
-            update?.let { found -> UpdateDialog(found) { update = null } }
+            val locked by model.locked.collectAsStateWithLifecycle()
+            if (!locked) update?.let { found -> UpdateDialog(found) { update = null } }
             CompositionLocalProvider(LocalMusic provides music) {
-                if (current == null) LoginScreen(model) else Navigation(model, current)
+                Box {
+                    if (current == null) LoginScreen(model) else Navigation(model, current)
+                    if (locked && current != null) LockScreen(model::unlock)
+                }
             }
         }
     }

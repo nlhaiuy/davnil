@@ -1,5 +1,6 @@
 package com.nlhaiuy.davnil.transfer
 
+import com.nlhaiuy.davnil.data.Offline
 import android.app.job.JobInfo
 import android.app.job.JobScheduler
 import android.content.ComponentName
@@ -38,6 +39,8 @@ data class Transfer(
     val started: Boolean = false,
     /** 下载文件夹时，相对 Download/davnil 的子目录。 */
     val folder: String = "",
+    /** 下载到应用内供离线使用。 */
+    val offline: Boolean = false,
 )
 
 /** 传输队列。只在主线程修改，持久化后应用被回收也不丢。 */
@@ -72,6 +75,12 @@ class Transfers private constructor(private val context: Context) {
             Transfer(
                 upload = false, name = entry.name, remote = entry.url, total = entry.size ?: -1, folder = folder,
             )
+        }
+    )
+
+    fun saveOffline(entries: List<DavEntry>) = add(
+        entries.filter { !it.isDirectory && Offline.file(context, it.url, it.size) == null }.map {
+            Transfer(upload = false, name = it.name, remote = it.url, total = it.size ?: -1, offline = true)
         }
     )
 
@@ -121,7 +130,8 @@ class Transfers private constructor(private val context: Context) {
         deleteStagedCopy(item)
         _items.update { list -> list.filterNot { it.id == id } }
         // 未下载完的文件不保留
-        if (!item.upload && item.status != Status.DONE) item.local?.let {
+        if (item.offline && item.status != Status.DONE) item.local?.let { Uri.parse(it).path?.let { path -> File(path).delete() } }
+        else if (!item.upload && item.status != Status.DONE) item.local?.let {
             runCatching { context.contentResolver.delete(Uri.parse(it), null, null) }
         }
         save()
@@ -170,7 +180,7 @@ class Transfers private constructor(private val context: Context) {
                     .put("id", it.id).put("upload", it.upload).put("name", it.name).put("remote", it.remote)
                     .put("local", it.local).put("total", it.total).put("done", it.done)
                     .put("status", it.status.name).put("error", it.error).put("etag", it.etag)
-                    .put("started", it.started).put("folder", it.folder)
+                    .put("started", it.started).put("folder", it.folder).put("offline", it.offline)
             )
         }
         prefs.edit().putString("items", array.toString()).apply()
@@ -190,6 +200,7 @@ class Transfers private constructor(private val context: Context) {
                 status = if (status == Status.RUNNING) Status.QUEUED else status,
                 error = text("error"), etag = text("etag"), started = o.getBoolean("started"),
                 folder = o.optString("folder"),
+                offline = o.optBoolean("offline"),
             )
         }
     }.getOrDefault(emptyList())

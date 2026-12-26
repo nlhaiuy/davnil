@@ -1,5 +1,6 @@
 package com.nlhaiuy.davnil.ui
 
+import com.nlhaiuy.davnil.data.Offline
 import android.app.Activity
 import android.content.ClipData
 import android.content.Context
@@ -279,7 +280,7 @@ private fun Page(entry: DavEntry, loader: ImageLoader, visible: Boolean, onTap: 
     }
     val request = remember(entry.cacheKey, attempt) {
         ImageRequest.Builder(context)
-            .data(entry.url)
+            .data(Offline.file(context, entry.url, entry.size) ?: entry.url)
             .diskCacheKey(entry.cacheKey)
             // 原图到达前先显示已有的缩略图
             .placeholderMemoryCacheKey("thumb:${entry.cacheKey}")

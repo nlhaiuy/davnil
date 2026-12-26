@@ -1,5 +1,7 @@
 package com.nlhaiuy.davnil.ui
 
+import android.app.KeyguardManager
+import com.nlhaiuy.davnil.data.Offline
 import com.nlhaiuy.davnil.player.AudioCache
 import com.nlhaiuy.davnil.transfer.Transfers
 import kotlinx.coroutines.Dispatchers
@@ -72,6 +74,10 @@ fun SettingsScreen(model: AppModel, client: WebDavClient) {
     var audioLimit by remember { mutableLongStateOf(AudioCache.limitMb(context)) }
     var audioSize by remember { mutableLongStateOf(-1L) }
     LaunchedEffect(Unit) { audioSize = withContext(Dispatchers.IO) { AudioCache.size(context) } }
+    var appLock by remember { mutableStateOf(model.appLock) }
+    val secure = remember { context.getSystemService(KeyguardManager::class.java).isDeviceSecure }
+    var offlineSize by remember { mutableLongStateOf(-1L) }
+    LaunchedEffect(Unit) { offlineSize = withContext(Dispatchers.IO) { Offline.size(context) } }
     var log by remember { mutableStateOf<String?>(null) }
     val clipboard = remember { context.getSystemService(ClipboardManager::class.java) }
 
@@ -107,6 +113,18 @@ fun SettingsScreen(model: AppModel, client: WebDavClient) {
                         wifiOnly = it
                         transfers.wifiOnly = it
                     })
+                },
+            )
+            ListItem(
+                headlineContent = { Text("应用锁") },
+                supportingContent = {
+                    Text(if (secure) "离开超过 30 秒后需要指纹或锁屏密码" else "请先在系统里设置锁屏密码")
+                },
+                trailingContent = {
+                    Switch(appLock, {
+                        appLock = it
+                        model.appLock = it
+                    }, enabled = secure)
                 },
             )
             Section("字幕")
@@ -181,6 +199,20 @@ fun SettingsScreen(model: AppModel, client: WebDavClient) {
             Text(
                 "缓存上限在应用下次启动后生效", style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            ListItem(
+                headlineContent = { Text("离线文件") },
+                supportingContent = {
+                    Text(if (offlineSize < 0) "计算中…" else "已用 ${Formatter.formatShortFileSize(context, offlineSize)}")
+                },
+                trailingContent = {
+                    TextButton({
+                        scope.launch {
+                            withContext(Dispatchers.IO) { Offline.clear(context) }
+                            offlineSize = 0
+                        }
+                    }, enabled = offlineSize > 0) { Text("全部移除") }
+                },
             )
             ListItem(
                 headlineContent = { Text("后台运行") },

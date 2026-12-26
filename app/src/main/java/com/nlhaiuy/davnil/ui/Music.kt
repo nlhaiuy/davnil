@@ -68,6 +68,9 @@ class Music(val player: MediaController) {
             player.setMediaItems(items, index, 0)
             player.prepare()
         }
+        // 恢复出来的队列还没有开始加载
+        if (player.playbackState == Player.STATE_IDLE) player.prepare()
+        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
         player.play()
     }
 

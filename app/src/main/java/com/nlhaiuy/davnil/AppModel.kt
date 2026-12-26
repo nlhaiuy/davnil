@@ -1,5 +1,7 @@
 package com.nlhaiuy.davnil
 
+import android.os.SystemClock
+import com.nlhaiuy.davnil.data.Offline
 import com.nlhaiuy.davnil.player.AudioCache
 import com.nlhaiuy.davnil.data.ListingStore
 import com.nlhaiuy.davnil.data.Places
@@ -83,13 +85,35 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         _theme.value = mode
     }
 
+    var appLock: Boolean
+        get() = settings.getBoolean("lock", false)
+        set(value) = settings.edit().putBoolean("lock", value).apply()
+
+    private val _locked = MutableStateFlow(appLock)
+    val locked = _locked.asStateFlow()
+    private var leftAt = 0L
+
+    fun onLeave() {
+        leftAt = SystemClock.elapsedRealtime()
+    }
+
+    /** 离开超过 30 秒再回来需要解锁。 */
+    fun onReturn() {
+        if (appLock && leftAt > 0 && SystemClock.elapsedRealtime() - leftAt > 30_000) _locked.value = true
+    }
+
+    fun unlock() {
+        leftAt = 0
+        _locked.value = false
+    }
+
     var sortBy: SortBy
         get() = SortBy.entries.getOrElse(settings.getInt("sort", 0)) { SortBy.NAME }
         set(value) = settings.edit().putInt("sort", value.ordinal).apply()
 
     /** 图片缓存加字幕、字体缓存的字节数。 */
     suspend fun cacheSize(): Long = withContext(Dispatchers.IO) {
-        val extra = listOf("subtitles", "fonts").sumOf { name ->
+        val extra = listOf("subtitles", "fonts", "video-thumbs").sumOf { name ->
             getApplication<Application>().cacheDir.resolve(name).walk().filter { it.isFile }.sumOf { it.length() }
         }
         imageDisk.size + extra
@@ -99,7 +123,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         loader?.second?.memoryCache?.clear()
         withContext(Dispatchers.IO) {
             imageDisk.clear()
-            listOf("subtitles", "fonts").forEach {
+            listOf("subtitles", "fonts", "video-thumbs").forEach {
                 getApplication<Application>().cacheDir.resolve(it).deleteRecursively()
             }
         }
@@ -143,6 +167,20 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         _shared.value = emptyList()
     }
 
+    /** 在目录及子目录中按名称搜索，最多扫描 500 个文件夹。 */
+    suspend fun search(client: WebDavClient, directory: String, query: String): List<DavEntry> {
+        val found = mutableListOf<DavEntry>()
+        val pending = ArrayDeque(listOf(directory))
+        var scanned = 0
+        while (pending.isNotEmpty() && scanned < 500 && found.size < 500) {
+            val entries = refresh(client, pending.removeFirst())
+            scanned++
+            found += entries.filter { it.name.contains(query, ignoreCase = true) }
+            pending += entries.filter { it.isDirectory }.map { it.url }
+        }
+        return found
+    }
+
     /** 列出文件夹内全部文件，返回 (文件, 相对目录)。 */
     suspend fun collectFiles(
         client: WebDavClient,
@@ -151,7 +189,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         depth: Int = 0,
     ): List<Pair<DavEntry, String>> {
         require(depth < 20) { "文件夹层级过深" }
-        return client.list(folder.url).flatMap {
+        return refresh(client, folder.url).flatMap {
             if (it.isDirectory) collectFiles(client, it, "$path/${safeFileName(it.name)}", depth + 1)
             else listOf(it to path)
         }
@@ -173,6 +211,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         discardShared()
         Transfers.get(getApplication()).clear()
         store.clear()
+        viewModelScope.launch(Dispatchers.IO) { Offline.clear(getApplication()) }
         val app = getApplication<Application>()
         listOf("queue", "folders").forEach { app.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().apply() }
         viewModelScope.launch(Dispatchers.IO) { AudioCache.clear(app) }
