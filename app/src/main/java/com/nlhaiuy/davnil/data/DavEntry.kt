@@ -13,6 +13,14 @@ private val videoExtensions = setOf("mp4", "mkv", "m4v", "webm", "mov", "avi", "
 val DavEntry.isVideo: Boolean
     get() = !isDirectory && name.substringAfterLast('.', "").lowercase() in videoExtensions
 
+private val imageExtensions = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "avif")
+
+val DavEntry.isImage: Boolean
+    get() = !isDirectory && name.substringAfterLast('.', "").lowercase() in imageExtensions
+
+/** 文件内容变化后缓存键随之变化，避免显示旧图。 */
+val DavEntry.cacheKey: String get() = "$url|$size|$modified"
+
 /** 文件夹在前；数字按数值比较，让第 2 集排在第 10 集前面。 */
 object EntryOrder : Comparator<DavEntry> {
     private val chunk = Regex("\\d+|\\D+")

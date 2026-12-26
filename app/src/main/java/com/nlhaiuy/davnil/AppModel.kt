@@ -3,12 +3,21 @@ package com.nlhaiuy.davnil
 import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import coil3.ImageLoader
+import coil3.disk.DiskCache
+import coil3.gif.AnimatedImageDecoder
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.crossfade
 import com.nlhaiuy.davnil.data.Account
 import com.nlhaiuy.davnil.data.CredentialStore
 import com.nlhaiuy.davnil.data.DavEntry
 import com.nlhaiuy.davnil.data.WebDavClient
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import okio.Path.Companion.toOkioPath
 import java.util.concurrent.ConcurrentHashMap
 
 /** 整个应用共用的状态：当前账户、目录缓存、播放进度。 */
@@ -19,6 +28,37 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     private val _client = MutableStateFlow(store.load()?.let(::WebDavClient))
     val client = _client.asStateFlow()
+
+    private val settings = application.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    // 磁盘缓存整个应用只能有一个实例
+    private val imageDisk = DiskCache.Builder()
+        .directory(application.cacheDir.resolve("images").toOkioPath())
+        .maxSizeBytes(512L * 1024 * 1024)
+        .build()
+    private var loader: Pair<WebDavClient, ImageLoader>? = null
+
+    fun imageLoader(client: WebDavClient): ImageLoader {
+        loader?.let { if (it.first === client) return it.second }
+        val context = getApplication<Application>()
+        return ImageLoader.Builder(context)
+            .components {
+                add(OkHttpNetworkFetcherFactory(callFactory = { client.authorizedHttp }))
+                add(AnimatedImageDecoder.Factory())
+            }
+            .diskCache(imageDisk)
+            .crossfade(true)
+            .build()
+            .also { loader = client to it }
+    }
+
+    var gridView: Boolean
+        get() = settings.getBoolean("grid", false)
+        set(value) = settings.edit().putBoolean("grid", value).apply()
+
+    var meteredThumbnails: Boolean
+        get() = settings.getBoolean("meteredThumbnails", true)
+        set(value) = settings.edit().putBoolean("meteredThumbnails", value).apply()
 
     /** 用列出根目录来验证账户，成功才保存。 */
     suspend fun login(account: Account) {
@@ -34,6 +74,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         store.clear()
         positions.edit().clear().apply()
         listings.clear()
+        loader?.second?.memoryCache?.clear()
+        loader = null
+        viewModelScope.launch(Dispatchers.IO) { imageDisk.clear() }
         _client.value = null
     }
 

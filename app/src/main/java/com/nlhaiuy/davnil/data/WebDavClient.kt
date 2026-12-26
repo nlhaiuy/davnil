@@ -21,6 +21,17 @@ class WebDavClient(val account: Account) {
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
 
+    /** 供图片加载使用：同样只对账户所在服务器附加认证头。 */
+    val authorizedHttp: OkHttpClient by lazy {
+        http.newBuilder().addInterceptor { chain ->
+            val original = chain.request()
+            val auth = request(original.url).build().header("Authorization")
+            chain.proceed(
+                if (auth == null) original else original.newBuilder().header("Authorization", auth).build()
+            )
+        }.build()
+    }
+
     /** 只给账户所在服务器的请求附加认证头。 */
     fun request(url: HttpUrl): Request.Builder = Request.Builder().url(url).apply {
         if (url.sameOrigin(root)) {

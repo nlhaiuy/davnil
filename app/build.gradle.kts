@@ -52,6 +52,10 @@ dependencies {
     implementation("androidx.navigation3:navigation3-ui:1.2.2")
     implementation("com.squareup.okhttp3:okhttp:5.3.1")
     implementation("dev.jdtech.mpv:libmpv:1.1.0")
+    implementation("io.coil-kt.coil3:coil-compose:3.7.0")
+    implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
+    implementation("io.coil-kt.coil3:coil-gif:3.7.0")
+    implementation("me.saket.telephoto:zoomable-image-coil3:0.19.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver3:5.3.1")
