@@ -26,14 +26,14 @@ jobs:
       - name: 准备签名密钥
         env:
           STORE: ${{ secrets.qianming }}
-          STORE_PASSWORD: ${{ secrets.QIANMING_PASSWORD }}
-          KEY_PASSWORD_SECRET: ${{ secrets.QIANMING_KEY_PASSWORD }}
+          STORE_PASSWORD: ${{ secrets.mima }}
+          KEY_PASSWORD_SECRET: ${{ secrets.mima }}
         run: |
           skip() { echo "::warning::$1，本次改用调试签名"; exit 0; }
           [ -n "$STORE" ] || skip "没有读到 Secret qianming"
           file="$RUNNER_TEMP/release.keystore"
           printf '%s' "$STORE" | base64 -di > "$file" 2>/dev/null || skip "qianming 不是 Base64 编码的密钥文件"
-          [ -n "$STORE_PASSWORD" ] || skip "缺少 Secret QIANMING_PASSWORD"
+          [ -n "$STORE_PASSWORD" ] || skip "缺少 Secret mima"
           list=$(keytool -J-Duser.language=en -list -v -keystore "$file" -storepass:env STORE_PASSWORD 2>/dev/null) \
             || skip "密钥库打不开（文件格式或密码不对）"
           alias=$(printf '%s\n' "$list" | grep -B3 'PrivateKeyEntry' | sed -n 's/^Alias name: //p' | head -n1)
@@ -46,8 +46,8 @@ jobs:
           echo "签名密钥可用"
       - name: 构建
         env:
-          KEYSTORE_PASSWORD: ${{ secrets.QIANMING_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.QIANMING_KEY_PASSWORD || secrets.QIANMING_PASSWORD }}
+          KEYSTORE_PASSWORD: ${{ secrets.mima }}
+          KEY_PASSWORD: ${{ secrets.mima }}
         run: |
           if [ -n "$KEYSTORE_FILE" ]; then variant=Release; else variant=Debug; fi
           gradle --no-daemon testDebugUnitTest "assemble$variant"
