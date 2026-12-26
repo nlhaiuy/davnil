@@ -175,6 +175,8 @@ private fun PlayerContent(
 
     fun save() {
         val s = player.state.value
+        // 还没跳到上次位置时保存会把进度清掉
+        if (!s.loaded) return
         model.savePosition(key.url, s.position, s.duration)
     }
 
@@ -238,24 +240,34 @@ private fun PlayerContent(
     // 先取字幕和字体，再开始播放
     LaunchedEffect(Unit) {
         var subtitles = emptyList<Pair<File, String>>()
-        try {
-            val siblings = model.cached(key.directory) ?: model.refresh(client, key.directory)
+        // 单个字幕或字体失败不影响其余的
+        suspend fun <T> attempt(label: String, block: suspend () -> T): T? = try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            notice = "$label加载失败：${describe(e)}"
+            null
+        }
+        val siblings = attempt("字幕列表") { model.cached(key.directory) ?: model.refresh(client, key.directory) }
+        if (siblings != null) {
             val video = siblings.firstOrNull { it.url == key.url }
                 ?: DavEntry(key.title, key.url, false, null, null)
-            downloadFonts(model, client, siblings, player.fontsDir)
+            // 离线观看时字体拿不到，字幕仍要能用
+            attempt("字体") { downloadFonts(model, client, siblings, player.fontsDir) }
             val folder = File(context.cacheDir, "subtitles").apply {
                 deleteRecursively()
                 mkdirs()
             }
-            subtitles = matchSubtitles(video, siblings).mapIndexed { index, entry ->
-                val file = File(folder, "$index.${entry.name.substringAfterLast('.')}")
-                file.writeBytes(toUtf8(Offline.file(context, entry.url)?.readBytes() ?: client.bytes(entry.url, MAX_SUBTITLE)))
-                file to entry.name
+            subtitles = matchSubtitles(video, siblings).mapIndexedNotNull { index, entry ->
+                attempt("字幕") {
+                    val file = File(folder, "$index.${entry.name.substringAfterLast('.')}")
+                    file.writeBytes(
+                        toUtf8(Offline.file(context, entry.url)?.readBytes() ?: client.bytes(entry.url, MAX_SUBTITLE))
+                    )
+                    file to entry.name
+                }
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            notice = "字幕加载失败：${describe(e)}"
         }
         val local = Offline.file(context, key.url)
         player.load(local?.path ?: proxy.url, model.position(key.url), subtitles)

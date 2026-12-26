@@ -54,10 +54,13 @@ import com.nlhaiuy.davnil.R
 import com.nlhaiuy.davnil.data.DavEntry
 import com.nlhaiuy.davnil.data.WebDavClient
 import com.nlhaiuy.davnil.data.isValidName
+import com.nlhaiuy.davnil.data.isInfiniCloud
 import com.nlhaiuy.davnil.transfer.Transfers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrl
+
+internal const val RECOVERY_HINT = "短期内可用“＋ → 找回删除的文件”尝试恢复，刚上传的文件可能找不回。"
 
 private sealed interface FileDialog {
     data object NewFolder : FileDialog
@@ -162,7 +165,8 @@ fun rememberFileActions(
                 Text(
                     current.entries.take(5).joinToString("\n") { it.name } +
                         (if (current.entries.size > 5) "\n…" else "") +
-                        "\n\n将从云盘删除，文件夹内的内容一起删除，本应用无法恢复。"
+                        "\n\n将从云盘删除，文件夹内的内容一起删除。" +
+                        if (client.isInfiniCloud) RECOVERY_HINT else "本应用无法恢复。"
                 )
             },
             confirmButton = {

@@ -61,6 +61,7 @@ import com.nlhaiuy.davnil.data.DavEntry
 import com.nlhaiuy.davnil.data.WebDavClient
 import com.nlhaiuy.davnil.data.cacheKey
 import com.nlhaiuy.davnil.data.isImage
+import com.nlhaiuy.davnil.data.isInfiniCloud
 import com.nlhaiuy.davnil.data.sortedFor
 import kotlinx.coroutines.CancellationException
 import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
@@ -171,6 +172,9 @@ private fun Gallery(
             Page(images[page], loader, visible = pager.settledPage == page) { bars = !bars }
         }
         if (bars) {
+            // 删掉最后一张后页码会短暂越界
+            val page = pager.currentPage.coerceIn(images.indices)
+            val current = images[page]
             Row(
                 Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color(0x80000000))
                     .safeDrawingPadding(),
@@ -180,11 +184,10 @@ private fun Gallery(
                     Icon(painterResource(R.drawable.ic_back), "返回", tint = Color.White)
                 }
                 Text(
-                    "${pager.currentPage + 1}/${images.size}  ${images[pager.currentPage].name}",
+                    "${page + 1}/${images.size}  ${current.name}",
                     color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            val current = images[pager.currentPage.coerceIn(images.indices)]
             Row(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0x80000000))
                     .safeDrawingPadding(),
@@ -226,7 +229,7 @@ private fun Gallery(
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
             title = { Text("删除这张图片？") },
-            text = { Text("${entry.name}\n\n将从云盘删除，本应用无法恢复。") },
+            text = { Text("${entry.name}\n\n将从云盘删除。" + if (client.isInfiniCloud) RECOVERY_HINT else "本应用无法恢复。") },
             confirmButton = {
                 TextButton({
                     confirmDelete = null
