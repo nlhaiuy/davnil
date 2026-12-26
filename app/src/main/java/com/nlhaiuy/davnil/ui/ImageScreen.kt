@@ -135,7 +135,13 @@ private fun Gallery(
 
     DisposableEffect(Unit) {
         insets.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        onDispose { insets.show(WindowInsetsCompat.Type.systemBars()) }
+        // 黑色背景上用浅色状态栏图标
+        val lightStatus = insets.isAppearanceLightStatusBars
+        insets.isAppearanceLightStatusBars = false
+        onDispose {
+            insets.isAppearanceLightStatusBars = lightStatus
+            insets.show(WindowInsetsCompat.Type.systemBars())
+        }
     }
     LaunchedEffect(bars) {
         if (bars) insets.show(WindowInsetsCompat.Type.systemBars())

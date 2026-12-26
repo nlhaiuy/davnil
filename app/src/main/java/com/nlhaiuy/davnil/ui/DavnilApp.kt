@@ -1,5 +1,13 @@
 package com.nlhaiuy.davnil.ui
 
+import android.app.Activity
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +30,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +38,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,8 +53,10 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.nlhaiuy.davnil.AppModel
 import com.nlhaiuy.davnil.R
+import com.nlhaiuy.davnil.ThemeMode
 import com.nlhaiuy.davnil.data.WebDavClient
 import kotlinx.serialization.Serializable
+import okhttp3.HttpUrl.Companion.toHttpUrl
 
 @Serializable
 data class Browse(val directory: String, val title: String) : NavKey
@@ -69,13 +82,41 @@ private val tabs = listOf(
     Triple(SettingsPage, "设置", R.drawable.ic_settings),
 )
 
+/** 切换标签只淡入淡出。 */
+private val fadeOnly = NavDisplay.transitionSpec { fadeIn() togetherWith fadeOut() } +
+    NavDisplay.popTransitionSpec { fadeIn() togetherWith fadeOut() } +
+    NavDisplay.predictivePopTransitionSpec { fadeIn() togetherWith fadeOut() }
+
+/** 图片从中心放大打开，关闭时缩回。 */
+private val zoomIn = NavDisplay.transitionSpec { (scaleIn(initialScale = 0.85f) + fadeIn()) togetherWith fadeOut() } +
+    NavDisplay.popTransitionSpec { fadeIn() togetherWith (scaleOut(targetScale = 0.85f) + fadeOut()) } +
+    NavDisplay.predictivePopTransitionSpec { fadeIn() togetherWith (scaleOut(targetScale = 0.85f) + fadeOut()) }
+
 @Composable
 fun DavnilApp() {
     val context = LocalContext.current
-    val colors = if (isSystemInDarkTheme()) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    val model: AppModel = viewModel()
+    val theme by model.theme.collectAsStateWithLifecycle()
+    val dark = when (theme) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+    val colors = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    val view = LocalView.current
+    SideEffect {
+        val window = (view.context as Activity).window
+        WindowCompat.getInsetsController(window, view).apply {
+            // 播放和看图页面自行管理状态栏图标颜色
+            isAppearanceLightNavigationBars = !dark
+        }
+    }
+    LaunchedEffect(dark) {
+        val window = (view.context as Activity).window
+        WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !dark
+    }
     MaterialTheme(colorScheme = colors) {
         Surface {
-            val model: AppModel = viewModel()
             val client by model.client.collectAsStateWithLifecycle()
             val current = client
             val music = rememberMusicController()
@@ -117,6 +158,16 @@ private fun Navigation(model: AppModel, client: WebDavClient) {
             .then(if (showTabs) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier),
         backStack = backStack,
         onBack = ::back,
+        // 进入目录从右侧滑入，返回（含预见式返回手势）反向
+        transitionSpec = {
+            (slideInHorizontally { it / 4 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 8 } + fadeOut())
+        },
+        popTransitionSpec = {
+            (slideInHorizontally { -it / 8 } + fadeIn()) togetherWith (slideOutHorizontally { it / 4 } + fadeOut())
+        },
+        predictivePopTransitionSpec = {
+            (slideInHorizontally { -it / 8 } + fadeIn()) togetherWith (slideOutHorizontally { it / 4 } + fadeOut())
+        },
         // 保存各层目录的滚动位置和 ViewModel
         entryDecorators = listOf(
             rememberSaveableStateHolderNavEntryDecorator(),
@@ -133,7 +184,9 @@ private fun Navigation(model: AppModel, client: WebDavClient) {
                     onSelecting = { selecting = it },
                     // 路径导航：退回到该层；栈里没有时直接打开
                     onJump = { directory, title ->
-                        fun matches(k: NavKey?) = k is Browse && k.directory.trimEnd('/') == directory.trimEnd('/')
+                        // 按解码后的路径比较，服务器与本机的编码写法可能不同
+                        fun path(url: String) = url.toHttpUrl().pathSegments.filter { it.isNotEmpty() }
+                        fun matches(k: NavKey?) = k is Browse && path(k.directory) == path(directory)
                         while (backStack.size > 1 && !matches(backStack.lastOrNull())) {
                             backStack.removeAt(backStack.lastIndex)
                         }
@@ -143,10 +196,10 @@ private fun Navigation(model: AppModel, client: WebDavClient) {
                     onOpen = { next -> if (backStack.lastOrNull() == key) backStack.add(next) },
                 )
             }
-            entry<TransferList> { TransferScreen() }
-            entry<SettingsPage> { SettingsScreen(model, client) }
+            entry<TransferList>(metadata = fadeOnly) { TransferScreen() }
+            entry<SettingsPage>(metadata = fadeOnly) { SettingsScreen(model, client) }
             entry<NowPlaying> { MusicScreen(model, client, ::back) }
-            entry<Photo> { key -> ImageScreen(model, client, key, ::back) }
+            entry<Photo>(metadata = zoomIn) { key -> ImageScreen(model, client, key, ::back) }
             entry<Play> { key -> PlayerScreen(model, client, key, ::back) }
         },
     )

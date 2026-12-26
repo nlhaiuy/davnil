@@ -7,13 +7,18 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomAppBar
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -38,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nlhaiuy.davnil.AppModel
 import com.nlhaiuy.davnil.R
@@ -47,6 +53,7 @@ import com.nlhaiuy.davnil.data.isValidName
 import com.nlhaiuy.davnil.transfer.Transfers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrl
 
 private sealed interface FileDialog {
     data object NewFolder : FileDialog
@@ -201,6 +208,7 @@ private fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, on
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FolderPicker(
     model: AppModel,
@@ -231,30 +239,54 @@ private fun FolderPicker(
     val allowed = current.trimEnd('/') != source.trimEnd('/') &&
         request.entries.none { it.isDirectory && current.startsWith(it.url.trimEnd('/') + "/") }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (request.copy) "复制到" else "移动到") },
-        text = {
-            Column {
-                if (path.size > 1) TextButton({ path = path.dropLast(1) }) { Text("返回上一级") }
-                error?.let { Text(it) }
-                if (folders == null && error == null) Text("加载中…")
-                if (folders?.isEmpty() == true) Text("没有子文件夹")
-                LazyColumn(Modifier.height(320.dp)) {
-                    items(folders.orEmpty().filter { it.url !in selectedUrls }, key = { it.url }) { folder ->
-                        ListItem(
-                            headlineContent = { Text(folder.name) },
-                            modifier = Modifier.clickable { path = path + folder.url },
-                        )
-                    }
-                }
+    var creating by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    ModalBottomSheet(onDismiss) {
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (path.size > 1) IconButton({ path = path.dropLast(1) }) {
+                Icon(painterResource(R.drawable.ic_back), "返回上一级")
             }
-        },
-        confirmButton = {
-            TextButton({ onPick(current) }, enabled = allowed && folders != null) { Text("放到这里") }
-        },
-        dismissButton = { TextButton(onDismiss) { Text("取消") } },
-    )
+            val name = if (path.size > 1) current.toHttpUrl().pathSegments.last { it.isNotEmpty() } else "根目录"
+            Text(
+                (if (request.copy) "复制到：" else "移动到：") + name,
+                Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            TextButton({ creating = true }, enabled = folders != null) { Text("新建文件夹") }
+        }
+        error?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
+        if (folders == null && error == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+        LazyColumn(Modifier.height(320.dp)) {
+            items(folders.orEmpty().filter { it.url !in selectedUrls }, key = { it.url }) { folder ->
+                ListItem(
+                    headlineContent = { Text(folder.name) },
+                    leadingContent = { Icon(painterResource(R.drawable.ic_folder), null) },
+                    modifier = Modifier.clickable { path = path + folder.url },
+                )
+            }
+        }
+        Button(
+            { onPick(current) },
+            Modifier.fillMaxWidth().padding(16.dp),
+            enabled = allowed && folders != null,
+        ) { Text("放到这里") }
+    }
+
+    if (creating) NameDialog("新建文件夹", "", { creating = false }) { name ->
+        creating = false
+        scope.launch {
+            try {
+                client.createFolder(current, name)
+                // 直接进入新建的文件夹
+                path = path + client.child(current, name, directory = true).toString()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = describe(e)
+            }
+        }
+    }
 }
 
 @Composable

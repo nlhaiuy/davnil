@@ -1,3 +1,7 @@
 <resources>
-    <style name="Theme.Davnil" parent="android:Theme.Material.NoActionBar" />
+    <color name="brand">#FF2F6FED</color>
+    <style name="Theme.Davnil" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowSplashScreenBackground">#FFFBFCFF</item>
+        <item name="android:windowBackground">#FFFBFCFF</item>
+    </style>
 </resources>

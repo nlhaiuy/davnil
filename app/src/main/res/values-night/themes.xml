@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.Davnil" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowSplashScreenBackground">#FF111318</item>
+        <item name="android:windowBackground">#FF111318</item>
+    </style>
+</resources>

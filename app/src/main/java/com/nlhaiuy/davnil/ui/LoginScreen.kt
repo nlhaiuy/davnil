@@ -11,6 +11,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -24,9 +26,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.nlhaiuy.davnil.AppModel
+import com.nlhaiuy.davnil.R
 import com.nlhaiuy.davnil.data.Account
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -36,6 +41,7 @@ fun LoginScreen(model: AppModel) {
     var url by rememberSaveable { mutableStateOf("https://toi.teracloud.jp/dav/") }
     var user by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var reveal by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -56,7 +62,15 @@ fun LoginScreen(model: AppModel) {
         )
         OutlinedTextField(
             password, { password = it }, Modifier.fillMaxWidth(), label = { Text("应用密码") }, singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
+            visualTransformation = if (reveal) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+                IconButton({ reveal = !reveal }) {
+                    Icon(
+                        painterResource(if (reveal) R.drawable.ic_eye_off else R.drawable.ic_eye),
+                        if (reveal) "隐藏密码" else "显示密码",
+                    )
+                }
+            },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         )
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

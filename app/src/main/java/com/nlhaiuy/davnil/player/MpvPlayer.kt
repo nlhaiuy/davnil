@@ -185,7 +185,9 @@ class MpvPlayer(val context: Context) : SurfaceHolder.Callback, MPVLib.EventObse
     // 以下回调来自 mpv 的事件线程
 
     override fun event(eventId: Int) {
-        if (eventId == MPVLib.MpvEvent.MPV_EVENT_VIDEO_RECONFIG) main.post { readAspect() }
+        if (eventId == MPVLib.MpvEvent.MPV_EVENT_VIDEO_RECONFIG ||
+            eventId == MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART
+        ) main.post { readAspect() }
         if (eventId == MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED) {
             main.post {
                 if (released) return@post

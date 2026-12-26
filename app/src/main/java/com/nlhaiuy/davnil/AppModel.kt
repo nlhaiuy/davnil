@@ -28,6 +28,8 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
+enum class ThemeMode(val label: String) { SYSTEM("跟随系统"), LIGHT("浅色"), DARK("深色") }
+
 /** 整个应用共用的状态：当前账户、目录缓存、播放进度。 */
 class AppModel(application: Application) : AndroidViewModel(application) {
     private val store = CredentialStore(application)
@@ -67,6 +69,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     var meteredThumbnails: Boolean
         get() = settings.getBoolean("meteredThumbnails", true)
         set(value) = settings.edit().putBoolean("meteredThumbnails", value).apply()
+
+    private val _theme = MutableStateFlow(ThemeMode.entries.getOrElse(settings.getInt("theme", 0)) { ThemeMode.SYSTEM })
+    val theme = _theme.asStateFlow()
+
+    fun setTheme(mode: ThemeMode) {
+        settings.edit().putInt("theme", mode.ordinal).apply()
+        _theme.value = mode
+    }
 
     var sortBy: SortBy
         get() = SortBy.entries.getOrElse(settings.getInt("sort", 0)) { SortBy.NAME }
