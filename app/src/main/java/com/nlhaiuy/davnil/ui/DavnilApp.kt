@@ -23,6 +23,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -94,9 +97,10 @@ private fun Navigation(model: AppModel, client: WebDavClient) {
         if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
     }
     val music = LocalMusic.current
+    var selecting by remember { mutableStateOf(false) }
     // 全屏页面不显示底部栏
     val top = backStack.lastOrNull()
-    val showTabs = top is Browse || top == TransferList || top == SettingsPage
+    val showTabs = !selecting && (top is Browse || top == TransferList || top == SettingsPage)
     val showMini = showTabs && music != null && music.state.title != null
 
     // 标签页压在文件栈之上，切换时各层目录和滚动位置不丢
@@ -126,6 +130,15 @@ private fun Navigation(model: AppModel, client: WebDavClient) {
                     key = key,
                     canGoBack = backStack.size > 1,
                     onBack = ::back,
+                    onSelecting = { selecting = it },
+                    // 路径导航：退回到该层；栈里没有时直接打开
+                    onJump = { directory, title ->
+                        fun matches(k: NavKey?) = k is Browse && k.directory.trimEnd('/') == directory.trimEnd('/')
+                        while (backStack.size > 1 && !matches(backStack.lastOrNull())) {
+                            backStack.removeAt(backStack.lastIndex)
+                        }
+                        if (!matches(backStack.lastOrNull())) backStack.add(Browse(directory, title))
+                    },
                     // 防止快速连点打开两层
                     onOpen = { next -> if (backStack.lastOrNull() == key) backStack.add(next) },
                 )

@@ -3,7 +3,19 @@ package com.nlhaiuy.davnil.ui
 import android.net.ConnectivityManager
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,7 +32,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +51,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -46,10 +62,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -67,10 +86,12 @@ import com.nlhaiuy.davnil.data.WebDavClient
 import com.nlhaiuy.davnil.data.cacheKey
 import com.nlhaiuy.davnil.data.isAudio
 import com.nlhaiuy.davnil.data.isImage
+import com.nlhaiuy.davnil.data.modifiedDay
 import com.nlhaiuy.davnil.transfer.Transfers
 import com.nlhaiuy.davnil.data.isVideo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrl
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -81,6 +102,8 @@ fun BrowserScreen(
     canGoBack: Boolean,
     onBack: () -> Unit,
     onOpen: (androidx.navigation3.runtime.NavKey) -> Unit,
+    onSelecting: (Boolean) -> Unit,
+    onJump: (String, String) -> Unit,
 ) {
     var entries by remember { mutableStateOf(model.cached(key.directory)) }
     var refreshing by remember { mutableStateOf(false) }
@@ -88,15 +111,20 @@ fun BrowserScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
+    var failure by remember { mutableStateOf<String?>(null) }
+
     // 先显示缓存，再在后台刷新
     suspend fun refresh() {
         refreshing = true
+        failure = null
         try {
             entries = model.refresh(client, key.directory)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            snackbar.showSnackbar(describe(e))
+            val message = describe(e)
+            // 没有任何内容时显示整页错误，否则只提示
+            if (entries == null) failure = message else snackbar.showSnackbar(message)
         } finally {
             refreshing = false
         }
@@ -109,6 +137,10 @@ fun BrowserScreen(
     BackHandler(selection.isNotEmpty()) { selection = emptySet() }
     fun toggle(entry: DavEntry) {
         selection = if (entry.url in selection) selection - entry.url else selection + entry.url
+    }
+    DisposableEffect(selection.isNotEmpty()) {
+        onSelecting(selection.isNotEmpty())
+        onDispose { onSelecting(false) }
     }
     val transfers = remember { Transfers.get(context.applicationContext) }
     // 有上传完成时刷新当前目录
@@ -136,7 +168,9 @@ fun BrowserScreen(
     }
     BackHandler(query != null && selection.isEmpty()) { query = null }
     // 返回本页时重新读取，各层目录的设置保持一致
+    var resumes by remember { mutableIntStateOf(0) }
     LifecycleResumeEffect(Unit) {
+        resumes++
         grid = model.gridView
         metered = model.meteredThumbnails
         sort = model.sortBy
@@ -164,9 +198,9 @@ fun BrowserScreen(
 
     Scaffold(
         topBar = {
-            if (selection.isNotEmpty()) SelectionBar(
-                selected = selected,
-                actions = actions,
+            Column {
+            if (selection.isNotEmpty()) SelectionTopBar(
+                count = selected.size,
                 onSelectAll = { selection = shown.orEmpty().map { it.url }.toSet() },
                 onClose = { selection = emptySet() },
             ) else TopAppBar(
@@ -219,7 +253,10 @@ fun BrowserScreen(
                     }
                 },
             )
+            PathBar(client, key.directory, onJump)
+            }
         },
+        bottomBar = { if (selection.isNotEmpty()) SelectionBottomBar(selected, actions) },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         PullToRefreshBox(
@@ -228,20 +265,30 @@ fun BrowserScreen(
             modifier = Modifier.padding(padding).fillMaxSize(),
         ) {
             val list = shown
-            if (grid) {
+            if (list == null) {
+                val message = failure
+                if (message == null) LoadingRows() else ErrorPage(message) { scope.launch { refresh() } }
+            } else if (grid) {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(112.dp),
                     state = gridState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(4.dp),
                 ) {
-                    gridItems(list.orEmpty(), key = { it.url }) { entry ->
+                    gridItems(list, key = { it.url }) { entry ->
                         Column(
-                            Modifier.selectable(entry.url in selection, { open(entry) }, { toggle(entry) }).padding(4.dp)
+                            Modifier.clip(RoundedCornerShape(12.dp))
+                                .selectable(entry.url in selection, { open(entry) }, { toggle(entry) })
+                                .padding(4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Thumbnail(entry, loader, allowNetwork, Modifier.fillMaxWidth().aspectRatio(1f))
+                            Thumbnail(
+                                entry, loader, allowNetwork,
+                                Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp)),
+                            )
                             Text(
                                 entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
@@ -249,13 +296,94 @@ fun BrowserScreen(
                 }
             } else {
                 LazyColumn(Modifier.fillMaxSize(), state = listState) {
-                    items(list.orEmpty(), key = { it.url }) { entry ->
-                        EntryRow(entry, loader, allowNetwork, entry.url in selection, { open(entry) }, { toggle(entry) })
+                    items(list, key = { it.url }) { entry ->
+                        val progress = remember(entry.url, resumes) {
+                            if (entry.isVideo) model.progress(entry.url) else null
+                        }
+                        EntryRow(
+                            entry, loader, allowNetwork,
+                            selected = entry.url in selection,
+                            playing = music?.state?.url == entry.url,
+                            progress = progress,
+                            onClick = { open(entry) },
+                            onLongClick = { toggle(entry) },
+                        ) {
+                            if (selection.isEmpty()) {
+                                EntryMenu(entry, actions)
+                            } else if (entry.url in selection) {
+                                Icon(
+                                    painterResource(R.drawable.ic_check), "已选",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
                     }
                 }
             }
             if (list != null && list.isEmpty()) Box(Modifier.align(Alignment.Center)) { Text(if (query == null) "空文件夹" else "没有匹配项") }
         }
+    }
+}
+
+/** 从根目录到当前目录的各级，点任意一级跳回。 */
+@Composable
+private fun PathBar(client: WebDavClient, directory: String, onJump: (String, String) -> Unit) {
+    val parts = remember(directory) {
+        val rootSize = client.root.pathSegments.count { it.isNotEmpty() }
+        val url = directory.toHttpUrl()
+        val segments = url.pathSegments.filter { it.isNotEmpty() }
+        listOf("davnil" to client.root.toString()) + segments.drop(rootSize).mapIndexed { index, name ->
+            val builder = client.root.newBuilder()
+            segments.drop(rootSize).take(index + 1).forEach {
+                builder.addPathSegment(it)
+            }
+            name to builder.addPathSegment("").build().toString()
+        }
+    }
+    if (parts.size < 2) return
+    val scroll = rememberScrollState()
+    LaunchedEffect(scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        parts.forEachIndexed { index, (name, url) ->
+            if (index > 0) Text("›", color = MaterialTheme.colorScheme.outline)
+            val last = index == parts.lastIndex
+            TextButton({ onJump(url, name) }, enabled = !last) { Text(name) }
+        }
+    }
+}
+
+/** 首次加载时的占位。 */
+@Composable
+private fun LoadingRows() {
+    val color = MaterialTheme.colorScheme.surfaceVariant
+    val alpha by rememberInfiniteTransition(label = "loading").animateFloat(
+        0.4f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "alpha",
+    )
+    Column(Modifier.fillMaxSize().padding(16.dp).graphicsLayer { this.alpha = alpha }) {
+        repeat(8) {
+            Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(48.dp).background(color, RoundedCornerShape(10.dp)))
+                Column(Modifier.padding(start = 16.dp)) {
+                    Box(Modifier.size(200.dp, 16.dp).background(color, RoundedCornerShape(4.dp)))
+                    Box(Modifier.padding(top = 8.dp).size(96.dp, 12.dp).background(color, RoundedCornerShape(4.dp)))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ErrorPage(message: String, onRetry: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(message, textAlign = TextAlign.Center)
+        Button(onRetry, Modifier.padding(top = 16.dp)) { Text("重试") }
     }
 }
 
@@ -265,17 +393,38 @@ private fun EntryRow(
     loader: ImageLoader,
     allowNetwork: Boolean,
     selected: Boolean,
+    playing: Boolean,
+    progress: Float?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    trailing: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
+    val details = listOfNotNull(
+        entry.size?.takeIf { !entry.isDirectory }?.let { Formatter.formatShortFileSize(context, it) },
+        entry.modifiedDay,
+    ).joinToString(" · ")
     ListItem(
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        headlineContent = { Text(entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        supportingContent = entry.size?.takeIf { !entry.isDirectory }?.let { size ->
-            { Text(Formatter.formatShortFileSize(context, size)) }
+        headlineContent = {
+            Text(
+                entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                color = if (playing) MaterialTheme.colorScheme.primary else Color.Unspecified,
+            )
         },
-        leadingContent = { Thumbnail(entry, loader, allowNetwork, Modifier.size(48.dp)) },
+        supportingContent = {
+            Column {
+                if (details.isNotEmpty()) Text(details)
+                if (progress != null) LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(3.dp),
+                )
+            }
+        },
+        leadingContent = {
+            Thumbnail(entry, loader, allowNetwork, Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)))
+        },
+        trailingContent = trailing,
         modifier = Modifier.selectable(selected, onClick, onLongClick),
     )
 }

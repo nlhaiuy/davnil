@@ -7,10 +7,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomAppBar
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,7 +33,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -265,29 +271,57 @@ fun NewMenu(actions: FileActions) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SelectionBar(selected: List<DavEntry>, actions: FileActions, onSelectAll: () -> Unit, onClose: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
+fun SelectionTopBar(count: Int, onSelectAll: () -> Unit, onClose: () -> Unit) {
     TopAppBar(
-        title = { Text("已选 ${selected.size} 项") },
-        navigationIcon = { TextButton(onClose) { Text("取消") } },
+        title = { Text("已选 $count 项") },
+        navigationIcon = {
+            IconButton(onClose) { Icon(painterResource(R.drawable.ic_close), "取消选择") }
+        },
         actions = {
-            TextButton(onSelectAll) { Text("全选") }
-            TextButton({ actions.delete(selected) }, enabled = selected.isNotEmpty()) { Text("删除") }
-            Box {
-                TextButton({ open = true }, enabled = selected.isNotEmpty()) { Text("操作") }
-                DropdownMenu(open, { open = false }) {
-                    fun run(action: () -> Unit) {
-                        open = false
-                        action()
-                    }
-                    DropdownMenuItem(text = { Text("下载") }, onClick = { run { actions.download(selected) } })
-                    DropdownMenuItem(text = { Text("移动") }, onClick = { run { actions.move(selected) } })
-                    DropdownMenuItem(text = { Text("复制") }, onClick = { run { actions.copy(selected) } })
-                    if (selected.size == 1) {
-                        DropdownMenuItem(text = { Text("重命名") }, onClick = { run { actions.rename(selected[0]) } })
-                    }
-                }
-            }
+            IconButton(onSelectAll) { Icon(painterResource(R.drawable.ic_select_all), "全选") }
         },
     )
+}
+
+@Composable
+fun SelectionBottomBar(selected: List<DavEntry>, actions: FileActions) {
+    BottomAppBar {
+        val row: RowScope = this
+        @Composable
+        fun action(icon: Int, label: String, enabled: Boolean = selected.isNotEmpty(), run: () -> Unit) {
+            Column(
+                with(row) { Modifier.weight(1f) }.clickable(enabled = enabled, onClick = run).padding(vertical = 8.dp)
+                    .alpha(if (enabled) 1f else 0.38f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(painterResource(icon), contentDescription = null)
+                Text(label, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        action(R.drawable.ic_download, "下载") { actions.download(selected) }
+        action(R.drawable.ic_move, "移动") { actions.move(selected) }
+        action(R.drawable.ic_copy, "复制") { actions.copy(selected) }
+        action(R.drawable.ic_edit, "重命名", selected.size == 1) { actions.rename(selected[0]) }
+        action(R.drawable.ic_delete, "删除") { actions.delete(selected) }
+    }
+}
+
+/** 单个项目的"⋮"菜单。 */
+@Composable
+fun EntryMenu(entry: DavEntry, actions: FileActions) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton({ open = true }) { Icon(painterResource(R.drawable.ic_more), "更多操作") }
+        DropdownMenu(open, { open = false }) {
+            @Composable
+            fun item(label: String, run: () -> Unit) {
+                DropdownMenuItem(text = { Text(label) }, onClick = { open = false; run() })
+            }
+            item("下载") { actions.download(listOf(entry)) }
+            item("移动") { actions.move(listOf(entry)) }
+            item("复制") { actions.copy(listOf(entry)) }
+            item("重命名") { actions.rename(entry) }
+            item("删除") { actions.delete(listOf(entry)) }
+        }
+    }
 }

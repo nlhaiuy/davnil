@@ -176,12 +176,16 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     fun position(url: String): Double = positions.getFloat(url, 0f).toDouble()
 
+    /** 已观看比例，没有记录时为 null。 */
+    fun progress(url: String): Float? = positions.getFloat("progress:$url", -1f).takeIf { it >= 0 }
+
     fun savePosition(url: String, position: Double, duration: Double) {
         if (duration <= 0) return
         // 快看完或刚开头时不记录
         val keep = position > 10 && position < duration - 30
         positions.edit().apply {
             if (keep) putFloat(url, position.toFloat()) else remove(url)
+            if (keep) putFloat("progress:$url", (position / duration).toFloat()) else remove("progress:$url")
         }.apply()
     }
 }

@@ -1,5 +1,6 @@
 package com.nlhaiuy.davnil.data
 
+import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
@@ -30,6 +31,16 @@ val DavEntry.isAudio: Boolean
 val DavEntry.cacheKey: String get() = "$url|$size|$modified"
 
 fun isValidName(name: String): Boolean = name.isNotBlank() && '/' !in name && name != "." && name != ".."
+
+private val dayFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd")
+
+/** 服务器给出的修改时间，按本机时区显示为日期。 */
+val DavEntry.modifiedDay: String?
+    get() = runCatching {
+        ZonedDateTime.parse(modified, DateTimeFormatter.RFC_1123_DATE_TIME)
+            .withZoneSameInstant(ZoneId.systemDefault())
+            .format(dayFormat)
+    }.getOrNull()
 
 /** 用作本地文件名时去掉路径分隔符和特殊目录名。 */
 fun safeFileName(name: String): String =

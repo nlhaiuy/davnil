@@ -22,10 +22,12 @@ data class PlaybackState(
     val error: String? = null,
     val tracks: List<Track> = emptyList(),
     val speed: Double = 1.0,
+    /** 显示宽高比，未知时为 null。 */
+    val aspect: Double? = null,
 )
 
 /** libmpv 的薄封装。除回调外，所有方法都在主线程调用。 */
-class MpvPlayer(context: Context) : SurfaceHolder.Callback, MPVLib.EventObserver {
+class MpvPlayer(val context: Context) : SurfaceHolder.Callback, MPVLib.EventObserver {
     val fontsDir: File
     private val mpv: MPVLib
     private val main = Handler(Looper.getMainLooper())
@@ -183,6 +185,7 @@ class MpvPlayer(context: Context) : SurfaceHolder.Callback, MPVLib.EventObserver
     // 以下回调来自 mpv 的事件线程
 
     override fun event(eventId: Int) {
+        if (eventId == MPVLib.MpvEvent.MPV_EVENT_VIDEO_RECONFIG) main.post { readAspect() }
         if (eventId == MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED) {
             main.post {
                 if (released) return@post
@@ -228,6 +231,18 @@ class MpvPlayer(context: Context) : SurfaceHolder.Callback, MPVLib.EventObserver
     override fun eventProperty(property: String, value: String) {
         if (property == "sid" || property == "aid") main.post { refreshTracks() }
     }
+
+    private fun readAspect() {
+        if (released) return
+        val width = mpv.getPropertyInt("video-params/dw") ?: return
+        val height = mpv.getPropertyInt("video-params/dh") ?: return
+        if (width <= 0 || height <= 0) return
+        val rotated = (mpv.getPropertyInt("video-params/rotate") ?: 0) % 180 != 0
+        val aspect = if (rotated) height.toDouble() / width else width.toDouble() / height
+        _state.update { it.copy(aspect = aspect) }
+    }
+
+    fun subtitleDelay(): Double = if (released) 0.0 else mpv.getPropertyDouble("sub-delay") ?: 0.0
 
     fun refreshTracks() {
         if (released) return
