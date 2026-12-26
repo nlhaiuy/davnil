@@ -64,5 +64,7 @@ dependencies {
     implementation("me.saket.telephoto:zoomable-image-coil3:0.19.0")
 
     testImplementation("junit:junit:4.13.2")
+    // Android 自带 org.json，单元测试里需要真实实现
+    testImplementation("org.json:json:20250517")
     testImplementation("com.squareup.okhttp3:mockwebserver3:5.3.1")
 }

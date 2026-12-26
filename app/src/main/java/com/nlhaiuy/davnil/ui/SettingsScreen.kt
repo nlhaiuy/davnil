@@ -93,6 +93,7 @@ fun SettingsScreen(model: AppModel, client: WebDavClient) {
                 supportingContent = { Text(client.account.url) },
                 trailingContent = { TextButton({ confirmLogout = true }) { Text("退出登录") } },
             )
+            if (client.isInfiniCloud) CapacityItem(client)
             if (client.isInfiniCloud) ListItem(
                 headlineContent = { Text("网页版账户") },
                 supportingContent = { Text("免费账户两年不登录网页版会被删除") },

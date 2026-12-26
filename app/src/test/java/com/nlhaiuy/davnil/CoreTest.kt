@@ -1,6 +1,8 @@
 package com.nlhaiuy.davnil
 
 import com.nlhaiuy.davnil.data.Account
+import com.nlhaiuy.davnil.data.Capacity
+import com.nlhaiuy.davnil.data.capacity
 import com.nlhaiuy.davnil.data.DavEntry
 import com.nlhaiuy.davnil.data.ServerCheck
 import com.nlhaiuy.davnil.data.SortBy
@@ -93,6 +95,20 @@ class CoreTest {
         restore(client, found[0], directory)
         server.close()
         assertEquals(listOf("/dav/.zfs/snapshot/x-daily-2026-12-20_00h00/a/gone"), copies)
+    }
+
+    @Test
+    fun readsCapacityWithApiKey() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(MockResponse(body = """{"result":0,"dataset":{"__ROOT__":{"quota":100,"used":25}}}"""))
+        server.start()
+        val client = WebDavClient(Account("https://toi.teracloud.jp/dav", "u", "p"))
+        val result = capacity(client, "KEY", server.url("/"))
+        val request = server.takeRequest()
+        server.close()
+        assertEquals(Capacity(used = 25, total = 100), result)
+        assertEquals("KEY", request.headers["X-TeraCLOUD-API-KEY"])
+        assertNotNull(request.headers["Authorization"])
     }
 
     @Test

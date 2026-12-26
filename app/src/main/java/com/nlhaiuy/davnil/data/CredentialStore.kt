@@ -19,24 +19,40 @@ class CredentialStore(context: Context) {
     fun load(): Account? = runCatching {
         val url = prefs.getString("url", null) ?: return null
         val user = prefs.getString("user", null) ?: return null
-        val data = Base64.decode(prefs.getString("password", null) ?: return null, Base64.NO_WRAP)
-        val cipher = Cipher.getInstance(TRANSFORMATION).apply {
-            init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, data, 0, IV_SIZE))
-        }
-        Account(url, user, String(cipher.doFinal(data, IV_SIZE, data.size - IV_SIZE), Charsets.UTF_8))
+        Account(url, user, decrypt(prefs.getString("password", null) ?: return null))
     }.getOrNull()
 
     fun save(account: Account) {
-        val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key()) }
-        val data = cipher.iv + cipher.doFinal(account.password.toByteArray(Charsets.UTF_8))
         prefs.edit()
             .putString("url", account.url)
             .putString("user", account.user)
-            .putString("password", Base64.encodeToString(data, Base64.NO_WRAP))
+            .putString("password", encrypt(account.password))
             .apply()
     }
 
+    /** 用户自己申请的 API key，只存在本机，退出登录时一起清除。 */
+    var apiKey: String?
+        get() = runCatching { prefs.getString("apiKey", null)?.let(::decrypt) }.getOrNull()
+        set(value) {
+            val editor = prefs.edit()
+            if (value.isNullOrBlank()) editor.remove("apiKey") else editor.putString("apiKey", encrypt(value.trim()))
+            editor.apply()
+        }
+
     fun clear() = prefs.edit().clear().apply()
+
+    private fun encrypt(text: String): String {
+        val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key()) }
+        return Base64.encodeToString(cipher.iv + cipher.doFinal(text.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+    }
+
+    private fun decrypt(text: String): String {
+        val data = Base64.decode(text, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance(TRANSFORMATION).apply {
+            init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, data, 0, IV_SIZE))
+        }
+        return String(cipher.doFinal(data, IV_SIZE, data.size - IV_SIZE), Charsets.UTF_8)
+    }
 
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

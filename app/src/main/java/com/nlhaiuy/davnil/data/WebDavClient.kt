@@ -35,7 +35,7 @@ class WebDavClient(val account: Account) {
     }
 
     /** 只给账户所在服务器的请求附加认证头。 */
-    fun request(url: HttpUrl): Request.Builder = Request.Builder().url(url).apply {
+    fun request(url: HttpUrl): Request.Builder = Request.Builder().url(url).header("User-Agent", "davnil").apply {
         if (url.sameOrigin(root)) {
             header("Authorization", Credentials.basic(account.user, account.password, Charsets.UTF_8))
         }
