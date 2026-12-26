@@ -79,6 +79,7 @@ fun SettingsScreen(model: AppModel, client: WebDavClient) {
     var offlineSize by remember { mutableLongStateOf(-1L) }
     LaunchedEffect(Unit) { offlineSize = withContext(Dispatchers.IO) { Offline.size(context) } }
     var log by remember { mutableStateOf<String?>(null) }
+    var checking by remember { mutableStateOf(false) }
     val clipboard = remember { context.getSystemService(ClipboardManager::class.java) }
 
     val theme by model.theme.collectAsStateWithLifecycle()
@@ -168,6 +169,11 @@ fun SettingsScreen(model: AppModel, client: WebDavClient) {
                 },
             )
             ListItem(
+                headlineContent = { Text("服务器检测") },
+                supportingContent = { Text("只读，查看服务器支持哪些功能") },
+                modifier = Modifier.clickable { checking = true },
+            )
+            ListItem(
                 headlineContent = { Text("错误日志") },
                 supportingContent = { Text("闪退或出错后，在这里复制内容") },
                 modifier = Modifier.clickable { log = Diagnostics.read() },
@@ -230,6 +236,7 @@ fun SettingsScreen(model: AppModel, client: WebDavClient) {
     }
 
     update?.let { found -> UpdateDialog(found) { update = null } }
+    if (checking) ServerCheckDialog(client) { checking = false }
 
     log?.let { text ->
         AlertDialog(

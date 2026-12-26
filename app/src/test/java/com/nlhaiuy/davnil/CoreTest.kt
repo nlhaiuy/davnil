@@ -2,6 +2,7 @@ package com.nlhaiuy.davnil
 
 import com.nlhaiuy.davnil.data.Account
 import com.nlhaiuy.davnil.data.DavEntry
+import com.nlhaiuy.davnil.data.ServerCheck
 import com.nlhaiuy.davnil.data.SortBy
 import com.nlhaiuy.davnil.data.sortedFor
 import com.nlhaiuy.davnil.data.WebDavClient
@@ -13,7 +14,9 @@ import com.nlhaiuy.davnil.player.matchSubtitles
 import com.nlhaiuy.davnil.player.parseLrc
 import com.nlhaiuy.davnil.player.toUtf8
 import kotlinx.coroutines.runBlocking
+import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
+import mockwebserver3.RecordedRequest
 import mockwebserver3.MockWebServer
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -42,6 +45,37 @@ class CoreTest {
         assertEquals(listOf("电影", "ep2.mkv", "ep10.mkv"), entries.map { it.name })
         assertEquals(true, entries[0].isDirectory)
         assertEquals(5L, entries[1].size)
+    }
+
+    @Test
+    fun serverCheckLeavesOutPrivateDetails() = runBlocking {
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val target = request.target
+                fun xml(body: String) = MockResponse(
+                    code = 207, body = """<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">$body</D:multistatus>""",
+                )
+                fun item(href: String, size: Int) =
+                    "<D:response><D:href>$href</D:href><D:propstat><D:prop><D:resourcetype/>" +
+                        "<D:getcontentlength>$size</D:getcontentlength></D:prop>" +
+                        "<D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>"
+                return when {
+                    target.contains(".zfs") -> MockResponse(code = 404)
+                    request.method == "PROPFIND" -> xml(item("/dav/secret-photo.jpg", 300_000))
+                    target.contains("width=200&height=200") -> MockResponse(body = "small")
+                    else -> MockResponse(code = 400)
+                }
+            }
+        }
+        server.start()
+        val client = WebDavClient(Account(server.url("/dav/").toString(), "secret-user", "secret-password"))
+        val report = ServerCheck.run(client)
+        server.close()
+        assertEquals(true, "无法访问（404）" in report)
+        assertEquals(true, "?width=200&height=200 → 缩小到 5 字节" in report)
+        assertEquals(true, "?width=200 → 返回 400" in report)
+        assertEquals(false, "secret" in report)
     }
 
     @Test
