@@ -58,6 +58,7 @@ import com.nlhaiuy.davnil.AppModel
 import com.nlhaiuy.davnil.R
 import com.nlhaiuy.davnil.ThemeMode
 import com.nlhaiuy.davnil.data.WebDavClient
+import com.nlhaiuy.davnil.data.isInfiniCloud
 import kotlinx.serialization.Serializable
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
@@ -72,6 +73,9 @@ data class Photo(val directory: String, val url: String) : NavKey
 
 @Serializable
 data class TextFile(val url: String, val title: String) : NavKey
+
+@Serializable
+data class RestoreList(val directory: String, val title: String) : NavKey
 
 @Serializable
 data object NowPlaying : NavKey
@@ -142,6 +146,7 @@ fun DavnilApp() {
             }
             val locked by model.locked.collectAsStateWithLifecycle()
             if (!locked) update?.let { found -> UpdateDialog(found) { update = null } }
+            if (!locked && update == null && current?.isInfiniCloud == true) AccountReminder()
             CompositionLocalProvider(LocalMusic provides music) {
                 Box {
                     if (current == null) LoginScreen(model) else Navigation(model, current)
@@ -229,6 +234,7 @@ private fun Navigation(model: AppModel, client: WebDavClient) {
             }
             entry<TransferList>(metadata = fadeOnly) { TransferScreen() }
             entry<SettingsPage>(metadata = fadeOnly) { SettingsScreen(model, client) }
+            entry<RestoreList> { key -> RestoreScreen(model, client, key, ::back) }
             entry<TextFile> { key -> TextScreen(client, key, ::back) }
             entry<NowPlaying> { MusicScreen(model, client, ::back) }
             entry<Photo>(metadata = zoomIn) { key -> ImageScreen(model, client, key, ::back) }

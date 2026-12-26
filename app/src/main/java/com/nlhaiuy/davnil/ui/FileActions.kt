@@ -330,7 +330,7 @@ private fun FolderPicker(
 }
 
 @Composable
-fun NewMenu(actions: FileActions) {
+fun NewMenu(actions: FileActions, onRestore: (() -> Unit)? = null) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton({ open = true }) { Icon(painterResource(R.drawable.ic_add), "新建或上传") }
@@ -338,6 +338,9 @@ fun NewMenu(actions: FileActions) {
             DropdownMenuItem(text = { Text("新建文件夹") }, onClick = { open = false; actions.newFolder() })
             DropdownMenuItem(text = { Text("上传照片和视频") }, onClick = { open = false; actions.uploadMedia() })
             DropdownMenuItem(text = { Text("上传文件") }, onClick = { open = false; actions.upload() })
+            if (onRestore != null) {
+                DropdownMenuItem(text = { Text("找回删除的文件") }, onClick = { open = false; onRestore() })
+            }
         }
     }
 }

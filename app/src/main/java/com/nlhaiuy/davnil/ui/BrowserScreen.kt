@@ -93,6 +93,8 @@ import com.nlhaiuy.davnil.data.SortBy
 import com.nlhaiuy.davnil.data.sortedFor
 import com.nlhaiuy.davnil.data.WebDavClient
 import com.nlhaiuy.davnil.data.cacheKey
+import com.nlhaiuy.davnil.data.isInfiniCloud
+import com.nlhaiuy.davnil.data.thumbnailUrl
 import com.nlhaiuy.davnil.data.isAudio
 import com.nlhaiuy.davnil.data.isImage
 import com.nlhaiuy.davnil.data.modifiedDay
@@ -309,7 +311,12 @@ fun BrowserScreen(
                                 )
                             }
                         }
-                        NewMenu(actions)
+                        NewMenu(
+                            actions,
+                            onRestore = if (client.isInfiniCloud) {
+                                { onOpen(RestoreList(key.directory, key.title)) }
+                            } else null,
+                        )
                     }
                 },
             )
@@ -563,12 +570,14 @@ private fun Thumbnail(client: WebDavClient, entry: DavEntry, loader: ImageLoader
             }
         }
         if (entry.isImage) {
-            // 标准 WebDAV 没有缩略图接口，过大的原图不自动下载
-            val download = allowNetwork && (entry.size ?: 0) <= MAX_THUMBNAIL_SOURCE
-            val request = remember(entry.cacheKey, download) {
+            // 优先用服务器缩小的图；只能下原图时，过大的不自动下载
+            var serverFailed by remember(entry.cacheKey) { mutableStateOf(false) }
+            val thumbnail = client.thumbnailUrl(entry)?.takeUnless { serverFailed }
+            val download = allowNetwork && (thumbnail != null || (entry.size ?: 0) <= MAX_THUMBNAIL_SOURCE)
+            val request = remember(entry.cacheKey, download, thumbnail) {
                 ImageRequest.Builder(context)
-                    .data(entry.url)
-                    .diskCacheKey(entry.cacheKey)
+                    .data(Offline.file(context, entry.url, entry.size) ?: thumbnail ?: entry.url)
+                    .diskCacheKey(if (thumbnail != null) "server-thumb:${entry.cacheKey}" else entry.cacheKey)
                     .memoryCacheKey("thumb:${entry.cacheKey}")
                     .networkCachePolicy(if (download) CachePolicy.ENABLED else CachePolicy.DISABLED)
                     .build()
@@ -579,6 +588,7 @@ private fun Thumbnail(client: WebDavClient, entry: DavEntry, loader: ImageLoader
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 onSuccess = { shown = true },
+                onError = { if (thumbnail != null && download) serverFailed = true },
                 modifier = Modifier.fillMaxSize(),
             )
         }

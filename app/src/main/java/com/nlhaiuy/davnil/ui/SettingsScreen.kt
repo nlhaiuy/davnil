@@ -51,6 +51,7 @@ import com.nlhaiuy.davnil.ThemeMode
 import com.nlhaiuy.davnil.AppModel
 import com.nlhaiuy.davnil.data.Diagnostics
 import com.nlhaiuy.davnil.data.WebDavClient
+import com.nlhaiuy.davnil.data.isInfiniCloud
 import com.nlhaiuy.davnil.player.SubtitleStyle
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -91,6 +92,11 @@ fun SettingsScreen(model: AppModel, client: WebDavClient) {
                 headlineContent = { Text(client.account.user) },
                 supportingContent = { Text(client.account.url) },
                 trailingContent = { TextButton({ confirmLogout = true }) { Text("退出登录") } },
+            )
+            if (client.isInfiniCloud) ListItem(
+                headlineContent = { Text("网页版账户") },
+                supportingContent = { Text("免费账户两年不登录网页版会被删除") },
+                modifier = Modifier.clickable { openMyPage(context) },
             )
             Section("外观与浏览")
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

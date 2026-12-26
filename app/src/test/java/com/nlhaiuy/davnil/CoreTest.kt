@@ -6,6 +6,8 @@ import com.nlhaiuy.davnil.data.ServerCheck
 import com.nlhaiuy.davnil.data.SortBy
 import com.nlhaiuy.davnil.data.sortedFor
 import com.nlhaiuy.davnil.data.WebDavClient
+import com.nlhaiuy.davnil.data.findDeleted
+import com.nlhaiuy.davnil.data.restore
 import com.nlhaiuy.davnil.data.parseMultistatus
 import com.nlhaiuy.davnil.data.safeFileName
 import com.nlhaiuy.davnil.data.uniqueName
@@ -45,6 +47,52 @@ class CoreTest {
         assertEquals(listOf("电影", "ep2.mkv", "ep10.mkv"), entries.map { it.name })
         assertEquals(true, entries[0].isDirectory)
         assertEquals(5L, entries[1].size)
+    }
+
+    @Test
+    fun findsAndRestoresDeletedItems() = runBlocking {
+        val server = MockWebServer()
+        val copies = mutableListOf<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val target = request.target
+                fun item(href: String, size: Int = 1, type: String = "") =
+                    "<D:response><D:href>$href</D:href><D:propstat><D:prop><D:resourcetype>$type</D:resourcetype>" +
+                        "<D:getcontentlength>$size</D:getcontentlength></D:prop>" +
+                        "<D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>"
+                fun xml(vararg items: String) = MockResponse(
+                    code = 207,
+                    body = """<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">${items.joinToString("")}</D:multistatus>""",
+                )
+                val base = "/dav/.zfs/snapshot/"
+                // 每日快照按名称排在前面，但时间更早
+                val daily = "x-daily-2026-12-20_00h00"
+                val hourly = "x-every3hours-2026-12-19_00h00"
+                return when {
+                    request.method == "COPY" -> {
+                        copies.add(target)
+                        MockResponse(code = 201)
+                    }
+                    target == base -> xml(
+                        item("$base$daily/", type = "<D:collection/>"),
+                        item("$base$hourly/", type = "<D:collection/>"),
+                    )
+                    target == "$base$daily/a/" -> xml(item("$base$daily/a/gone", 7), item("$base$daily/a/kept"))
+                    target == "$base$hourly/a/" -> xml(item("$base$hourly/a/gone", 3))
+                    target == "/dav/a/" -> xml(item("/dav/a/kept"))
+                    else -> MockResponse(code = 404)
+                }
+            }
+        }
+        server.start()
+        val client = WebDavClient(Account(server.url("/dav/").toString(), "u", "p"))
+        val directory = server.url("/dav/a/").toString()
+        val found = findDeleted(client, directory)
+        assertEquals(listOf("gone"), found.map { it.entry.name })
+        assertEquals(7L, found[0].entry.size)
+        restore(client, found[0], directory)
+        server.close()
+        assertEquals(listOf("/dav/.zfs/snapshot/x-daily-2026-12-20_00h00/a/gone"), copies)
     }
 
     @Test
