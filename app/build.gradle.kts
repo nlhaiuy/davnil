@@ -19,6 +19,8 @@ android {
         versionCode = build
         versionName = "0.1.$build"
         ndk { abiFilters += "arm64-v8a" }
+        // 只有模拟器截图测试需要 x86_64，发布包不带
+        if (System.getenv("DAVNIL_EMULATOR") != null) ndk { abiFilters += "x86_64" }
     }
 
     // 密钥只通过环境变量传入，不进仓库
