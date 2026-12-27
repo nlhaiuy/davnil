@@ -2,14 +2,11 @@ package com.nlhaiuy.davnil.ui
 
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
 import android.app.Activity
-import android.graphics.drawable.ColorDrawable
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.CancellationSignal
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.view.WindowManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -67,11 +64,8 @@ fun LockScreen(onUnlocked: () -> Unit) {
         val window = (LocalView.current.parent as DialogWindowProvider).window
         val view = LocalView.current
         val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-        val background = MaterialTheme.colorScheme.surface.toArgb()
         SideEffect {
             window.setLayout(MATCH_PARENT, MATCH_PARENT)
-            window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
-            window.setBackgroundDrawable(ColorDrawable(background))
             // 连状态栏和导航栏区域一起盖住
             window.attributes = window.attributes.apply { fitInsetsTypes = 0 }
             WindowCompat.getInsetsController(window, view).apply {
