@@ -100,12 +100,12 @@ def section(name):
 @section("login")
 def _():
     restart()
-    find("登录")
-    # 测试包版本号低，会提示更新；关掉后一天内不再检查
+    # 测试包版本号低，检查到更新时会弹窗挡住登录页；先等它出现并关掉
     try:
-        tap("以后再说", timeout=15)
+        tap("以后再说", timeout=40)
     except RuntimeError:
         pass
+    find("登录")
     shot("01-login")
     tap("服务器地址")
     shell("input keycombination 113 29")
