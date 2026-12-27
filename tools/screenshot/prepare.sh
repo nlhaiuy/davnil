@@ -15,6 +15,11 @@ for name in "晴天的下午" "Night Drive" "一首名字特别特别长的歌�
   ffmpeg -v error -f lavfi -i "sine=frequency=330:duration=180" -metadata title="$name" -metadata artist="测试歌手" \
     -b:a 64k "$data/音乐/$name.mp3"
 done
+# 随机播放测试用：歌多一些，碰巧选中的机会才小
+mkdir -p "$data/随机测试"
+for n in 1 2 3 4 5 6 7 8; do
+  ffmpeg -v error -f lavfi -i "sine=frequency=$((200 + n * 50)):duration=120" -b:a 32k "$data/随机测试/曲$n.mp3"
+done
 printf '[00:00.00]第一句歌词\n[00:10.00]第二句歌词\n[00:20.00]第三句歌词\n' > "$data/音乐/晴天的下午.lrc"
 cp "$data/照片/IMG_20261201_0930.jpg" "$data/音乐/cover.jpg"
 for n in 1 2; do

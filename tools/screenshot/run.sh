@@ -12,7 +12,7 @@ adb shell pm grant com.nlhaiuy.davnil android.permission.POST_NOTIFICATIONS
 adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell settings put system screen_off_timeout 600000
 adb logcat -c
-python3 tools/screenshot/drive.py "$out"
+python3 tools/screenshot/drive.py "$out" "$work/data"
 adb logcat -d -b crash > "$out/crash.txt"
 adb logcat -d | grep -E "davnil|AndroidRuntime" | tail -n 300 > "$out/logcat.txt"
 kill $server

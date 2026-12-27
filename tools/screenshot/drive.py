@@ -1,9 +1,10 @@
 """用 adb 操作应用并截图。每一段单独处理错误，一段失败不影响后面。"""
-import re, subprocess, sys, time, traceback
+import os, re, subprocess, sys, time, traceback
 import xml.etree.ElementTree as ET
 
 PACKAGE = "com.nlhaiuy.davnil"
 OUT = sys.argv[1]
+DATA = sys.argv[2]
 failures = []
 
 
@@ -230,6 +231,93 @@ def _():
     tap("设置", last=True)
     shot("25-dark-settings")
     shell("cmd uimode night no")
+
+
+def texts():
+    return [n.get("text", "") for n in nodes()]
+
+
+def row_menu(label):
+    """点某一行右侧的“更多操作”。"""
+    _, y = find(label)
+    buttons = [center(n) for n in nodes() if n.get("content-desc") == "更多操作"]
+    tap(min(buttons, key=lambda point: abs(point[1] - y)))
+
+
+@section("shuffle-play-next")
+def _():
+    files_root()
+    tap("随机测试")
+    tap("曲1.mp3")
+    time.sleep(2)
+    x, y = find("下一首")
+    tap((x // 3, y))
+    tap("随机播放")
+    shot("29-shuffle-on")
+    key("KEYCODE_BACK")
+    results = []
+    for n in (5, 2, 7, 4, 8, 3):
+        row_menu(f"曲{n}.mp3")
+        tap("下一首播放")
+        tap("下一首", last=True)
+        time.sleep(1.5)
+        ok = f"曲{n}" in texts()
+        results.append(f"曲{n}:{'对' if ok else '错'}")
+    print("随机下一首", " ".join(results), flush=True)
+    shot("30-shuffle-after")
+    if any(r.endswith("错") for r in results):
+        raise RuntimeError("随机播放时下一首不对 " + " ".join(results))
+
+
+def tap_any(*labels, timeout=10):
+    """系统界面的按钮大小写和语言不固定。"""
+    end = time.time() + timeout
+    while True:
+        for node in nodes():
+            value = (node.get("text") or node.get("content-desc") or "").lower()
+            if value in [label.lower() for label in labels]:
+                tap(center(node))
+                return True
+        if time.time() > end:
+            return False
+        time.sleep(1)
+
+
+@section("upload-folder")
+def _():
+    local = os.path.join(OUT, "..", "upload-test")
+    os.makedirs(os.path.join(local, "sub"), exist_ok=True)
+    files = {"a.txt": "first", "b.txt": "second", "sub/c.txt": "third"}
+    for name, content in files.items():
+        with open(os.path.join(local, name), "w") as f:
+            f.write(content)
+    adb("push", local, "/sdcard/Download/", check=True)
+    files_root()
+    tap("新建或上传")
+    tap("上传文件夹")
+    time.sleep(3)
+    shot("31-folder-picker")
+    if not tap_any("upload-test", timeout=4):
+        if not tap_any("Download", "Downloads"):
+            tap_any("Show roots")
+            tap_any("Download", "Downloads")
+        if not tap_any("upload-test"):
+            raise RuntimeError("系统选择器里找不到测试文件夹")
+    if not tap_any("Use this folder"):
+        raise RuntimeError("找不到“使用此文件夹”")
+    tap_any("Allow")
+    time.sleep(10)
+    shot("32-after-upload")
+    wrong = []
+    for name, content in files.items():
+        path = os.path.join(DATA, "upload-test", name)
+        if not os.path.isfile(path) or open(path).read() != content:
+            wrong.append(name)
+    print("上传文件夹", "缺少或内容不对：" + ",".join(wrong) if wrong else "全部一致", flush=True)
+    tap("传输", last=True)
+    shot("33-upload-transfers")
+    if wrong:
+        raise RuntimeError("上传结果不对：" + ",".join(wrong))
 
 
 @section("app-lock")
