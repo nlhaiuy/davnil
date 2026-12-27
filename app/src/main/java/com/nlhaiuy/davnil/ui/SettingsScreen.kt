@@ -58,7 +58,7 @@ import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(model: AppModel, client: WebDavClient) {
+fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val style = remember { SubtitleStyle(context) }
@@ -225,6 +225,7 @@ fun SettingsScreen(model: AppModel, client: WebDavClient) {
             )
             ListItem(
                 headlineContent = { Text("离线文件") },
+                modifier = Modifier.clickable(onClick = onOpenOffline),
                 supportingContent = {
                     Text(if (offlineSize < 0) "计算中…" else "已用 ${Formatter.formatShortFileSize(context, offlineSize)}")
                 },

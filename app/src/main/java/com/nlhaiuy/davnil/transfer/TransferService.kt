@@ -29,6 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -40,15 +41,18 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okio.BufferedSink
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 
 /** 逐个执行传输队列。 */
 class TransferService : JobService() {
     private var scope: CoroutineScope? = null
-    private var current: Pair<String, Job>? = null
-    @Volatile private var call: Call? = null
-    private var lastReport = 0L
+    private val running = mutableMapOf<String, Job>()
+    private val calls = ConcurrentHashMap<String, Call>()
+    /** 正在上传、还没出现在服务器列表里的名字，避免并行时重名。 */
+    private val reserved = mutableMapOf<String, String>()
+    private val reportedAt = ConcurrentHashMap<String, Long>()
 
     private val transfers get() = Transfers.get(this)
     private val notifications get() = getSystemService(NotificationManager::class.java)
@@ -60,19 +64,23 @@ class TransferService : JobService() {
         setNotification(params, NOTIFICATION, notification("准备传输", 0, -1), JOB_END_NOTIFICATION_POLICY_REMOVE)
         transfers.serviceRunning = true
         transfers.cancelRunning = { id ->
-            if (current?.first == id) {
-                current?.second?.cancel()
-                call?.cancel()
-            }
+            running[id]?.cancel()
+            calls[id]?.cancel()
         }
         val scope = MainScope().also { this.scope = it }
         scope.launch {
             while (true) {
-                val next = transfers.items.value.firstOrNull { it.status == Status.QUEUED } ?: break
-                val job = launch { run(next.id) }
-                current = next.id to job
-                job.join()
-                current = null
+                while (running.size < PARALLEL) {
+                    val next = nextItem() ?: break
+                    running[next.id] = launch { run(next.id) }
+                }
+                if (running.isEmpty()) break
+                delay(300)
+                running.filterValues { it.isCompleted }.keys.toList().forEach {
+                    running.remove(it)
+                    calls.remove(it)
+                    reserved.remove(it)
+                }
             }
             finish()
             jobFinished(params, false)
@@ -80,8 +88,21 @@ class TransferService : JobService() {
         return true
     }
 
+    /** 小文件可以同时传几个，大文件单独传。 */
+    private fun nextItem(): Transfer? {
+        val items = transfers.items.value
+        val active = items.filter { it.id in running }
+        fun small(item: Transfer) = item.total in 0..SMALL
+        return items.firstOrNull { item ->
+            item.status == Status.QUEUED && item.id !in running &&
+                (active.isEmpty() || (small(item) && active.all(::small))) &&
+                // 同一个离线文件不能同时写两份
+                !(item.offline && active.any { it.offline && it.remote == item.remote })
+        }
+    }
+
     override fun onStopJob(params: JobParameters): Boolean {
-        call?.cancel()
+        calls.values.forEach { it.cancel() }
         scope?.cancel()
         finish()
         val byUser = params.stopReason == JobParameters.STOP_REASON_USER
@@ -100,7 +121,9 @@ class TransferService : JobService() {
     private fun finish() {
         transfers.serviceRunning = false
         transfers.cancelRunning = null
-        current = null
+        running.clear()
+        calls.clear()
+        reserved.clear()
     }
 
     private suspend fun run(id: String) {
@@ -135,7 +158,11 @@ class TransferService : JobService() {
         var name = item.name
         // 首次上传避开同名文件；重试时目标处可能是自己传了一半的文件
         if (!item.started) {
-            name = uniqueName(name, client.list(item.remote).map { it.name }.toSet())
+            val listed = client.list(item.remote).map { it.name }.toSet()
+            val pending = reserved.filterKeys { it != item.id }.values
+                .filter { it.startsWith(item.remote + "\n") }.map { it.substringAfter('\n') }
+            name = uniqueName(name, listed + pending)
+            reserved[item.id] = item.remote + "\n" + name
             transfers.change(item.id) { it.copy(name = name, started = true) }
         }
         val type = mimeType(name).toMediaTypeOrNull()
@@ -161,7 +188,7 @@ class TransferService : JobService() {
             .put(body)
             .apply { if (!item.started) header("If-None-Match", "*") }
             .build()
-        execute(http, request) { code, _ ->
+        execute(item.id, http, request) { code, _ ->
             if (code == 412) {
                 // 刚好出现了同名文件：下次换一个名字
                 transfers.change(item.id) { it.copy(started = false) }
@@ -199,7 +226,7 @@ class TransferService : JobService() {
                 }
             }
             .build()
-        execute(http, request) { code, response ->
+        execute(item.id, http, request) { code, response ->
             if (code != 200 && code != 206) throw HttpStatusException(code)
             val resumed = code == 206
             if (resumed && response.header("Content-Range")?.startsWith("bytes $offset-") != true) {
@@ -228,6 +255,7 @@ class TransferService : JobService() {
         if (item.offline) {
             val part = File(destination.path!!)
             if (!part.renameTo(Offline.target(this, item.remote))) throw IOException("无法保存离线文件")
+            Offline.record(this, item.remote, item.name)
         } else {
             contentResolver.update(
                 destination, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null,
@@ -246,10 +274,15 @@ class TransferService : JobService() {
             ?: throw IOException("无法创建下载文件")
     }
 
-    private suspend fun execute(http: OkHttpClient, request: Request, handle: (Int, okhttp3.Response) -> Unit) =
+    private suspend fun execute(
+        id: String,
+        http: OkHttpClient,
+        request: Request,
+        handle: (Int, okhttp3.Response) -> Unit,
+    ) =
         withContext(Dispatchers.IO) {
             val newCall = http.newCall(request)
-            call = newCall
+            calls[id] = newCall
             coroutineContext.ensureActive()
             newCall.execute().use { handle(it.code, it) }
         }
@@ -261,8 +294,9 @@ class TransferService : JobService() {
     /** 从 IO 线程调用；限制刷新频率。 */
     private fun report(id: String, name: String, done: Long, total: Long) {
         val now = System.currentTimeMillis()
-        if (now - lastReport < 500) return
-        lastReport = now
+        // 并行时各项分别节流会刷新过密，这里按项记录
+        if (now - (reportedAt[id] ?: 0) < 500) return
+        reportedAt[id] = now
         mainExecutor.execute {
             if (transfers.find(id)?.status != Status.RUNNING) return@execute
             transfers.change(id, persist = false) { it.copy(done = done) }
@@ -287,5 +321,7 @@ class TransferService : JobService() {
     private companion object {
         const val CHANNEL = "transfer"
         const val NOTIFICATION = 100
+        const val PARALLEL = 3
+        const val SMALL = 20L * 1024 * 1024
     }
 }

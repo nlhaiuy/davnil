@@ -300,7 +300,11 @@ private fun PlayerContent(
             notice = "${label}加载失败：${describe(e)}"
             null
         }
-        val listed = attempt("字幕列表") { model.cached(key.directory) ?: model.refresh(client, key.directory) }
+        // 断网且没有目录缓存时，离线保存的字幕仍可用
+        val saved = Offline.siblings(context, key.directory)
+        val listed = model.cached(key.directory)
+            ?: attempt("字幕列表") { model.refresh(client, key.directory) }
+            ?: saved.takeIf { it.isNotEmpty() }
         var size: Long? = null
         if (listed != null) {
             siblings = listed

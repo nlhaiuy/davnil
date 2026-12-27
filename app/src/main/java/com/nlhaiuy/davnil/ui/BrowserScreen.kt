@@ -371,16 +371,30 @@ fun BrowserScreen(
                     contentPadding = PaddingValues(4.dp),
                 ) {
                     gridItems(list, key = { it.url }) { entry ->
+                        val progress = remember(entry.url, resumes) {
+                            if (entry.isVideo) model.progress(entry.url) else null
+                        }
+                        val watched = remember(entry.url, resumes) { entry.isVideo && model.watched(entry.url) }
+                        val offline = remember(entry.url, resumes, entries) {
+                            !entry.isDirectory && Offline.file(context, entry.url, entry.size) != null
+                        }
                         Column(
                             Modifier.clip(RoundedCornerShape(12.dp))
                                 .selectable(entry.url in selection, { open(entry) }, { toggle(entry) })
                                 .padding(4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Thumbnail(
-                                client, entry, loader, allowNetwork,
-                                Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp)),
-                            )
+                            Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp))) {
+                                Thumbnail(client, entry, loader, allowNetwork, Modifier.fillMaxSize())
+                                Row(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
+                                    if (watched) Badge(R.drawable.ic_eye, "已看")
+                                    if (offline) Badge(R.drawable.ic_download, "已离线")
+                                }
+                                if (progress != null) LinearProgressIndicator(
+                                    progress = { progress },
+                                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp),
+                                )
+                            }
                             Text(
                                 entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 textAlign = TextAlign.Center,
@@ -455,6 +469,17 @@ private fun PathBar(client: WebDavClient, directory: String, onJump: (String, St
             TextButton({ onJump(url, name) }, enabled = !last) { Text(name) }
         }
     }
+}
+
+/** 网格缩略图上的小角标。 */
+@Composable
+private fun Badge(icon: Int, label: String) {
+    Icon(
+        painterResource(icon), label,
+        Modifier.padding(start = 2.dp).size(20.dp)
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), RoundedCornerShape(10.dp))
+            .padding(3.dp),
+    )
 }
 
 /** 首次加载时的占位。 */

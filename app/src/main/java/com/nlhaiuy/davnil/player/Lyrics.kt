@@ -1,5 +1,13 @@
 package com.nlhaiuy.davnil.player
 
+import com.nlhaiuy.davnil.data.DavEntry
+
+/** 同目录下的同名 .lrc。 */
+fun matchLyrics(song: DavEntry, siblings: List<DavEntry>): DavEntry? {
+    val name = song.name.substringBeforeLast('.')
+    return siblings.firstOrNull { !it.isDirectory && it.name.equals("$name.lrc", ignoreCase = true) }
+}
+
 data class LyricLine(val time: Long, val text: String)
 
 private val timeTag = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]""")

@@ -78,6 +78,9 @@ data class TextFile(val url: String, val title: String) : NavKey
 data class RestoreList(val directory: String, val title: String) : NavKey
 
 @Serializable
+data object OfflineFiles : NavKey
+
+@Serializable
 data object NowPlaying : NavKey
 
 @Serializable
@@ -232,8 +235,11 @@ private fun Navigation(model: AppModel, client: WebDavClient) {
                     onOpen = { next -> if (backStack.lastOrNull() == key) backStack.add(next) },
                 )
             }
-            entry<TransferList>(metadata = fadeOnly) { TransferScreen() }
-            entry<SettingsPage>(metadata = fadeOnly) { SettingsScreen(model, client) }
+            entry<TransferList>(metadata = fadeOnly) { TransferScreen { backStack.add(OfflineFiles) } }
+            entry<SettingsPage>(metadata = fadeOnly) {
+                SettingsScreen(model, client) { backStack.add(OfflineFiles) }
+            }
+            entry<OfflineFiles> { OfflineScreen({ backStack.add(it) }, ::back) }
             entry<RestoreList> { key -> RestoreScreen(model, client, key, ::back) }
             entry<TextFile> { key -> TextScreen(client, key, ::back) }
             entry<NowPlaying> { MusicScreen(model, client, ::back) }

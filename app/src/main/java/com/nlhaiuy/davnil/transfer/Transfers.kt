@@ -80,7 +80,11 @@ class Transfers private constructor(private val context: Context) {
     )
 
     fun saveOffline(entries: List<DavEntry>) = add(
-        entries.filter { !it.isDirectory && Offline.file(context, it.url, it.size) == null }.map {
+        entries.filter { entry ->
+            !entry.isDirectory && Offline.file(context, entry.url, entry.size) == null &&
+                // 已经在队列里的不重复添加
+                _items.value.none { it.offline && it.remote == entry.url && it.status != Status.DONE }
+        }.distinctBy { it.url }.map {
             Transfer(upload = false, name = it.name, remote = it.url, total = it.size ?: -1, offline = true)
         }
     )
@@ -137,6 +141,14 @@ class Transfers private constructor(private val context: Context) {
             runCatching { context.contentResolver.delete(Uri.parse(it), null, null) }
         }
         save()
+    }
+
+    fun retryFailed() {
+        _items.update { list ->
+            list.map { if (it.status == Status.FAILED) it.copy(status = Status.QUEUED, error = null) else it }
+        }
+        save()
+        schedule()
     }
 
     fun clearFinished() {

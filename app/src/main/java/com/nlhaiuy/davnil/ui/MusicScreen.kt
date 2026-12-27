@@ -62,6 +62,9 @@ import com.nlhaiuy.davnil.R
 import com.nlhaiuy.davnil.data.WebDavClient
 import com.nlhaiuy.davnil.player.LyricLine
 import com.nlhaiuy.davnil.player.parseLrc
+import com.nlhaiuy.davnil.player.matchLyrics
+import com.nlhaiuy.davnil.data.Offline
+import androidx.compose.ui.platform.LocalContext
 import com.nlhaiuy.davnil.player.toUtf8
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -131,6 +134,7 @@ fun MusicScreen(model: AppModel, client: WebDavClient, onBack: () -> Unit) {
     var lyrics by remember { mutableStateOf(emptyList<LyricLine>()) }
     val url = music?.state?.url
     var queueOpen by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
     LaunchedEffect(music) {
         while (music != null) {
@@ -144,10 +148,12 @@ fun MusicScreen(model: AppModel, client: WebDavClient, onBack: () -> Unit) {
         if (url == null) return@LaunchedEffect
         try {
             val directory = url.substringBeforeLast('/') + "/"
-            val siblings = model.cached(directory) ?: model.refresh(client, directory)
-            val name = siblings.firstOrNull { it.url == url }?.name?.substringBeforeLast('.') ?: return@LaunchedEffect
-            val file = siblings.firstOrNull { it.name.equals("$name.lrc", ignoreCase = true) } ?: return@LaunchedEffect
-            lyrics = parseLrc(String(toUtf8(client.bytes(file.url, 1024L * 1024)), Charsets.UTF_8).removePrefix("\uFEFF"))
+            val siblings = model.cached(directory)
+                ?: runCatching { model.refresh(client, directory) }.getOrElse { Offline.siblings(context, directory) }
+            val song = siblings.firstOrNull { it.url == url } ?: return@LaunchedEffect
+            val file = matchLyrics(song, siblings) ?: return@LaunchedEffect
+            val data = Offline.file(context, file.url)?.readBytes() ?: client.bytes(file.url, 1024L * 1024)
+            lyrics = parseLrc(String(toUtf8(data), Charsets.UTF_8).removePrefix("\uFEFF"))
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

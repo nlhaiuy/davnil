@@ -2,6 +2,8 @@ package com.nlhaiuy.davnil.ui
 
 import com.nlhaiuy.davnil.data.Offline
 import com.nlhaiuy.davnil.data.isVideo
+import com.nlhaiuy.davnil.data.isAudio
+import com.nlhaiuy.davnil.player.matchLyrics
 import com.nlhaiuy.davnil.player.matchSubtitles
 import androidx.activity.result.PickVisualMediaRequest
 import android.Manifest
@@ -73,7 +75,7 @@ class FileActions internal constructor(
     val newFolder: () -> Unit,
     val upload: () -> Unit,
     val uploadMedia: () -> Unit,
-    val saveOffline: (DavEntry) -> Unit,
+    val saveOffline: (List<DavEntry>) -> Unit,
     val removeOffline: (DavEntry) -> Unit,
     val download: (List<DavEntry>) -> Unit,
     val rename: (DavEntry) -> Unit,
@@ -214,15 +216,20 @@ fun rememberFileActions(
                 }
             }
         },
-        saveOffline = { entry ->
+        saveOffline = { entries ->
             askNotification()
-            perform("加入离线队列", listOf(entry)) {
-                if (it.isDirectory) {
-                    transfers.saveOffline(model.collectFiles(client, it).map { pair -> pair.first })
+            perform("加入离线队列", entries) { entry ->
+                if (entry.isDirectory) {
+                    transfers.saveOffline(model.collectFiles(client, entry).map { pair -> pair.first })
                 } else {
-                    // 视频连同字幕一起保存
-                    val subtitles = if (it.isVideo) matchSubtitles(it, model.cached(directory).orEmpty()) else emptyList()
-                    transfers.saveOffline(listOf(it) + subtitles)
+                    val siblings = model.cached(directory).orEmpty()
+                    // 视频连同字幕、歌曲连同歌词一起保存
+                    val extra = when {
+                        entry.isVideo -> matchSubtitles(entry, siblings)
+                        entry.isAudio -> listOfNotNull(matchLyrics(entry, siblings))
+                        else -> emptyList()
+                    }
+                    transfers.saveOffline(listOf(entry) + extra)
                 }
             }
         },
@@ -379,6 +386,7 @@ fun SelectionBottomBar(selected: List<DavEntry>, actions: FileActions) {
             }
         }
         action(R.drawable.ic_download, "下载") { actions.download(selected) }
+        action(R.drawable.ic_check, "离线") { actions.saveOffline(selected) }
         action(R.drawable.ic_move, "移动") { actions.move(selected) }
         action(R.drawable.ic_copy, "复制") { actions.copy(selected) }
         action(R.drawable.ic_edit, "重命名", selected.size == 1) { actions.rename(selected[0]) }
@@ -403,7 +411,7 @@ fun EntryMenu(entry: DavEntry, actions: FileActions, favorite: Boolean, onFavori
             if (!entry.isDirectory && Offline.file(context, entry.url) != null) {
                 item("移除离线") { actions.removeOffline(entry) }
             } else {
-                item("离线保存") { actions.saveOffline(entry) }
+                item("离线保存") { actions.saveOffline(listOf(entry)) }
             }
             item("移动") { actions.move(listOf(entry)) }
             item("复制") { actions.copy(listOf(entry)) }

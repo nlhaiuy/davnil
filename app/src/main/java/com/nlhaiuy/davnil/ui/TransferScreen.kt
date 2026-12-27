@@ -42,7 +42,7 @@ import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TransferScreen() {
+fun TransferScreen(onOpenOffline: () -> Unit) {
     val context = LocalContext.current
     val transfers = remember { Transfers.get(context.applicationContext) }
     val items by transfers.items.collectAsStateWithLifecycle()
@@ -63,7 +63,15 @@ fun TransferScreen() {
         topBar = {
             TopAppBar(
                 title = { Text("传输") },
-                actions = { TextButton(transfers::clearFinished) { Text("清除已完成") } },
+                actions = {
+                    TextButton(onOpenOffline) { Text("离线文件") }
+                    if (items.any { it.status == Status.FAILED }) {
+                        TextButton(transfers::retryFailed) { Text("全部重试") }
+                    }
+                    if (items.any { it.status == Status.DONE }) {
+                        TextButton(transfers::clearFinished) { Text("清除已完成") }
+                    }
+                },
             )
         },
     ) { padding ->

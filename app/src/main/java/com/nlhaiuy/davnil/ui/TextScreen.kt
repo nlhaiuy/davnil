@@ -24,6 +24,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nlhaiuy.davnil.R
 import com.nlhaiuy.davnil.data.WebDavClient
+import com.nlhaiuy.davnil.data.Offline
+import androidx.compose.ui.platform.LocalContext
 import com.nlhaiuy.davnil.player.toUtf8
 import kotlinx.coroutines.CancellationException
 
@@ -32,9 +34,10 @@ import kotlinx.coroutines.CancellationException
 fun TextScreen(client: WebDavClient, key: TextFile, onBack: () -> Unit) {
     var lines by remember { mutableStateOf<List<String>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
     LaunchedEffect(key.url) {
         try {
-            val bytes = client.bytes(key.url, 1024L * 1024)
+            val bytes = Offline.file(context, key.url)?.readBytes() ?: client.bytes(key.url, 1024L * 1024)
             lines = String(toUtf8(bytes), Charsets.UTF_8).removePrefix("\uFEFF").lines()
         } catch (e: CancellationException) {
             throw e
