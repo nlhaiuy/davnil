@@ -3,6 +3,7 @@ package com.nlhaiuy.davnil.ui
 import com.nlhaiuy.davnil.data.Offline
 import com.nlhaiuy.davnil.data.isVideo
 import com.nlhaiuy.davnil.data.isAudio
+import com.nlhaiuy.davnil.data.EntryOrder
 import com.nlhaiuy.davnil.player.matchLyrics
 import com.nlhaiuy.davnil.player.matchSubtitles
 import androidx.activity.result.PickVisualMediaRequest
@@ -62,6 +63,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
+private const val MAX_QUEUE = 500
+
 internal const val RECOVERY_HINT = "短期内可用“＋ → 找回删除的文件”尝试恢复，刚上传的文件可能找不回。"
 
 private sealed interface FileDialog {
@@ -76,6 +79,9 @@ class FileActions internal constructor(
     val upload: () -> Unit,
     val uploadMedia: () -> Unit,
     val saveOffline: (List<DavEntry>) -> Unit,
+    val playAll: (DavEntry) -> Unit,
+    val playNext: (DavEntry) -> Unit,
+    val enqueue: (DavEntry) -> Unit,
     val removeOffline: (DavEntry) -> Unit,
     val download: (List<DavEntry>) -> Unit,
     val rename: (DavEntry) -> Unit,
@@ -98,6 +104,7 @@ fun rememberFileActions(
     val scope = rememberCoroutineScope()
     var dialog by remember { mutableStateOf<FileDialog?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
+    val music = LocalMusic.current
 
     // 通知权限只影响能否看到进度，拒绝也照常传输
     val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -232,6 +239,36 @@ fun rememberFileActions(
                     transfers.saveOffline(listOf(entry) + extra)
                 }
             }
+        },
+        playAll = { folder ->
+            scope.launch {
+                if (busy != null) return@launch
+                busy = "读取歌曲"
+                try {
+                    val songs = model.collectFiles(client, folder)
+                        .filter { it.first.isAudio }
+                        .sortedWith(compareBy<Pair<DavEntry, String>> { it.second }.thenBy(EntryOrder) { it.first })
+                        .map { it.first }
+                    busy = null
+                    if (songs.isEmpty()) snackbar.showSnackbar("这个文件夹里没有歌曲")
+                    // 队列要整体传给播放服务，过长会失败
+                    else music?.playAll(songs.take(MAX_QUEUE))
+                    if (songs.size > MAX_QUEUE) snackbar.showSnackbar("只加入了前 $MAX_QUEUE 首")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    busy = null
+                    snackbar.showSnackbar(describe(e))
+                }
+            }
+        },
+        playNext = { entry ->
+            music?.playNext(listOf(entry))
+            scope.launch { snackbar.showSnackbar("下一首播放") }
+        },
+        enqueue = { entry ->
+            music?.enqueue(listOf(entry))
+            scope.launch { snackbar.showSnackbar("已加入队列") }
         },
         removeOffline = { entry ->
             Offline.remove(context, entry.url)
@@ -407,6 +444,11 @@ fun EntryMenu(entry: DavEntry, actions: FileActions, favorite: Boolean, onFavori
                 DropdownMenuItem(text = { Text(label) }, onClick = { open = false; run() })
             }
             if (entry.isDirectory) item(if (favorite) "取消收藏" else "收藏", onFavorite)
+            if (entry.isDirectory) item("播放全部（含子文件夹）") { actions.playAll(entry) }
+            if (entry.isAudio) {
+                item("下一首播放") { actions.playNext(entry) }
+                item("加入队列") { actions.enqueue(entry) }
+            }
             item("下载") { actions.download(listOf(entry)) }
             if (!entry.isDirectory && Offline.file(context, entry.url) != null) {
                 item("移除离线") { actions.removeOffline(entry) }

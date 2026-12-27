@@ -30,6 +30,8 @@ data class MusicState(
     val error: String? = null,
     val index: Int = 0,
     val queue: List<String> = emptyList(),
+    /** 队列里每一项的稳定标识；同一首歌可以出现多次。 */
+    val queueKeys: List<String> = emptyList(),
 )
 
 /** 界面侧对后台播放器的访问。 */
@@ -39,6 +41,12 @@ class Music(val player: MediaController) {
 
     fun update() {
         val metadata = player.mediaMetadata
+        val seen = HashMap<String, Int>()
+        val keys = (0 until player.mediaItemCount).map {
+            val id = player.getMediaItemAt(it).mediaId
+            val number = seen.merge(id, 1, Int::plus)
+            "$number $id"
+        }
         state = MusicState(
             url = player.currentMediaItem?.mediaId,
             title = player.currentMediaItem?.let { metadata.title?.toString().orEmpty() },
@@ -51,6 +59,7 @@ class Music(val player: MediaController) {
             error = player.playerError?.errorCodeName,
             index = player.currentMediaItemIndex,
             queue = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaMetadata.title.toString() },
+            queueKeys = keys,
         )
     }
 
@@ -58,20 +67,46 @@ class Music(val player: MediaController) {
         val index = files.indexOfFirst { it.url == start }.coerceAtLeast(0)
         // 点正在播放的歌曲时只恢复播放，不从头开始
         if (state.url != start || state.error != null) {
-            val items = files.map {
-                MediaItem.Builder()
-                    .setMediaId(it.url)
-                    .setUri(it.url)
-                    .setMediaMetadata(MediaMetadata.Builder().setTitle(it.name.substringBeforeLast('.')).build())
-                    .build()
-            }
-            player.setMediaItems(items, index, 0)
+            player.setMediaItems(files.map(::mediaItem), index, 0)
             player.prepare()
         }
         // 恢复出来的队列还没有开始加载
         if (player.playbackState == Player.STATE_IDLE) player.prepare()
         if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
         player.play()
+    }
+
+    private fun mediaItem(entry: DavEntry) = MediaItem.Builder()
+        .setMediaId(entry.url)
+        .setUri(entry.url)
+        .setMediaMetadata(MediaMetadata.Builder().setTitle(entry.name.substringBeforeLast('.')).build())
+        .build()
+
+    /** 从头播放这一批。 */
+    fun playAll(files: List<DavEntry>) {
+        if (files.isEmpty()) return
+        player.setMediaItems(files.map(::mediaItem), 0, 0)
+        player.prepare()
+        player.play()
+    }
+
+    fun playNext(files: List<DavEntry>) {
+        if (player.mediaItemCount == 0) playAll(files)
+        else player.addMediaItems(player.currentMediaItemIndex + 1, files.map(::mediaItem))
+    }
+
+    fun enqueue(files: List<DavEntry>) {
+        if (player.mediaItemCount == 0) playAll(files) else player.addMediaItems(files.map(::mediaItem))
+    }
+
+    fun move(from: Int, to: Int) {
+        if (from in 0 until player.mediaItemCount && to in 0 until player.mediaItemCount) {
+            player.moveMediaItem(from, to)
+        }
+    }
+
+    fun remove(index: Int) {
+        if (index in 0 until player.mediaItemCount) player.removeMediaItem(index)
     }
 
     fun playAt(index: Int) {

@@ -1,6 +1,11 @@
 package com.nlhaiuy.davnil.player
 
 import android.net.Uri
+import android.net.ConnectivityManager
+import android.net.Network
+import androidx.media3.common.MediaMetadata
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import com.nlhaiuy.davnil.data.Offline
@@ -36,6 +41,7 @@ class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var client: WebDavClient? = null
     private val scope = MainScope()
+    private var unregisterNetwork: (() -> Unit)? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -109,6 +115,8 @@ class PlaybackService : MediaSessionService() {
                 if (player.isPlaying) queue.save(player)
             }
         }
+        addFolderCovers(player)
+        resumeAfterNetworkLoss(player)
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
@@ -116,6 +124,106 @@ class PlaybackService : MediaSessionService() {
             .setSessionActivity(open)
             .setCallback(Callback())
             .build()
+    }
+
+    private fun currentClient(): WebDavClient? {
+        val account = CredentialStore(this).load()
+        if (client?.account != account) client = account?.let(::WebDavClient)
+        return client
+    }
+
+    /** 歌曲没有内嵌封面时用文件夹里的图片；只保留当前这首的，避免队列越来越大。 */
+    private fun addFolderCovers(player: ExoPlayer) {
+        val covers = HashMap<String, ByteArray?>()
+        var covered: String? = null
+        var job: Job? = null
+        fun update() {
+            val item = player.currentMediaItem ?: return
+            if (player.playbackState != Player.STATE_READY || item.mediaId == covered) return
+            if (job?.isActive == true) return
+            // 换歌后去掉上一首补的封面
+            covered?.let { old ->
+                for (i in 0 until player.mediaItemCount) {
+                    val other = player.getMediaItemAt(i)
+                    if (other.mediaId == old && other.mediaMetadata.artworkData != null) {
+                        val plain = MediaMetadata.Builder().setTitle(other.mediaMetadata.title).build()
+                        player.replaceMediaItem(i, other.buildUpon().setMediaMetadata(plain).build())
+                    }
+                }
+                covered = null
+            }
+            if (player.mediaMetadata.artworkData != null) return
+            val url = item.mediaId
+            val directory = url.substringBeforeLast('/') + "/"
+            job = scope.launch {
+                if (directory !in covers) {
+                    try {
+                        val current = currentClient() ?: return@launch
+                        val cover = matchCover(current.list(directory))
+                        covers[directory] = cover?.let { loadCover(this@PlaybackService, current, it) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // 封面是附加内容，下一首再试
+                        return@launch
+                    }
+                }
+                val data = covers[directory] ?: return@launch
+                val now = player.currentMediaItem ?: return@launch
+                if (now.mediaId != url || player.mediaMetadata.artworkData != null) return@launch
+                covered = url
+                val metadata = now.mediaMetadata.buildUpon()
+                    .setArtworkData(data, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                    .build()
+                player.replaceMediaItem(player.currentMediaItemIndex, now.buildUpon().setMediaMetadata(metadata).build())
+            }
+        }
+        player.addListener(object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (events.containsAny(Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+                    update()
+                }
+            }
+        })
+    }
+
+    /** 因断网停下的，网络恢复后接着播。 */
+    private fun resumeAfterNetworkLoss(player: ExoPlayer) {
+        var retry: Job? = null
+        var waiting = false
+        fun attempt() {
+            if (waiting && player.playWhenReady && player.playbackState == Player.STATE_IDLE) player.prepare()
+        }
+        player.addListener(object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                if (error.errorCode != PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED &&
+                    error.errorCode != PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+                ) return
+                waiting = true
+                if (retry?.isActive != true) retry = scope.launch {
+                    // 网络没有切换时靠定时重试
+                    for (seconds in listOf(5L, 15L, 30L, 60L)) {
+                        delay(seconds * 1000)
+                        attempt()
+                    }
+                }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) {
+                    waiting = false
+                    retry?.cancel()
+                }
+            }
+        })
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                scope.launch { attempt() }
+            }
+        }
+        val manager = getSystemService(ConnectivityManager::class.java)
+        manager.registerDefaultNetworkCallback(callback)
+        unregisterNetwork = { manager.unregisterNetworkCallback(callback) }
     }
 
     private inner class Callback : MediaSession.Callback {
@@ -140,6 +248,7 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onDestroy() {
+        unregisterNetwork?.invoke()
         scope.cancel()
         session?.run {
             player.release()

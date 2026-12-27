@@ -1,6 +1,13 @@
 package com.nlhaiuy.davnil.ui
 
 import android.os.SystemClock
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.zIndex
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -295,17 +302,55 @@ fun MusicScreen(model: AppModel, client: WebDavClient, onBack: () -> Unit) {
     }
 
     if (queueOpen && music != null) {
-        ModalBottomSheet({ queueOpen = false }) {
-            val state = music.state
-            LazyColumn(state = rememberLazyListState(state.index)) {
-                itemsIndexed(state.queue) { index, title ->
-                    Text(
-                        title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        color = if (index == state.index) MaterialTheme.colorScheme.primary else Color.Unspecified,
-                        modifier = Modifier.fillMaxWidth().clickable { music.playAt(index) }
-                            .padding(horizontal = 24.dp, vertical = 14.dp),
-                    )
-                }
+        ModalBottomSheet({ queueOpen = false }) { QueueList(music) }
+    }
+}
+
+/** 播放列表：点选播放，拖右侧把手排序，可移除。 */
+@Composable
+private fun QueueList(music: Music) {
+    val state = music.state
+    var dragged by remember { mutableStateOf<String?>(null) }
+    var offset by remember { mutableFloatStateOf(0f) }
+    LazyColumn(state = rememberLazyListState(state.index)) {
+        itemsIndexed(state.queue, key = { index, _ -> state.queueKeys.getOrElse(index) { index.toString() } }) { index, title ->
+            val id = state.queueKeys.getOrElse(index) { index.toString() }
+            var height by remember { mutableIntStateOf(1) }
+            Row(
+                Modifier.fillMaxWidth().onSizeChanged { height = it.height }
+                    .zIndex(if (dragged == id) 1f else 0f)
+                    .graphicsLayer { translationY = if (dragged == id) offset else 0f }
+                    .clickable { music.playAt(index) }
+                    .padding(start = 24.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (index == state.index) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                )
+                IconButton({ music.remove(index) }) { Icon(painterResource(R.drawable.ic_close), "移除") }
+                Icon(
+                    painterResource(R.drawable.ic_drag), "拖动排序",
+                    Modifier.pointerInput(id) {
+                        detectVerticalDragGestures(
+                            onDragStart = { dragged = id; offset = 0f },
+                            onDragEnd = { dragged = null },
+                            onDragCancel = { dragged = null },
+                        ) { change, amount ->
+                            change.consume()
+                            offset += amount
+                            // 越过相邻项一半时交换位置
+                            val from = music.state.queueKeys.indexOf(id)
+                            if (offset > height / 2 && from < music.state.queueKeys.lastIndex) {
+                                music.move(from, from + 1)
+                                offset -= height
+                            } else if (offset < -height / 2 && from > 0) {
+                                music.move(from, from - 1)
+                                offset += height
+                            }
+                        }
+                    }.padding(12.dp),
+                )
             }
         }
     }
