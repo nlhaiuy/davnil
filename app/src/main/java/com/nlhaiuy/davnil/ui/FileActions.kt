@@ -59,6 +59,7 @@ import com.nlhaiuy.davnil.data.WebDavClient
 import com.nlhaiuy.davnil.data.isValidName
 import com.nlhaiuy.davnil.data.isInfiniCloud
 import com.nlhaiuy.davnil.transfer.Transfers
+import com.nlhaiuy.davnil.transfer.uploadFolder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -78,6 +79,7 @@ class FileActions internal constructor(
     val newFolder: () -> Unit,
     val upload: () -> Unit,
     val uploadMedia: () -> Unit,
+    val uploadTree: () -> Unit,
     val saveOffline: (List<DavEntry>) -> Unit,
     val playAll: (DavEntry) -> Unit,
     val playNext: (DavEntry) -> Unit,
@@ -126,6 +128,26 @@ fun rememberFileActions(
             transfers.upload(files, directory)
             scope.launch { snackbar.showSnackbar("已加入上传队列") }
             askNotification()
+        }
+    }
+
+    val treePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null && busy == null) {
+            busy = "整理文件夹"
+            scope.launch {
+                val message = try {
+                    val count = uploadFolder(context.applicationContext, client, transfers, tree, directory)
+                    if (count > 0) askNotification()
+                    "已建立文件夹，$count 个文件加入上传队列"
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    describe(e)
+                }
+                busy = null
+                onDone()
+                snackbar.showSnackbar(message)
+            }
         }
     }
 
@@ -213,6 +235,7 @@ fun rememberFileActions(
         uploadMedia = {
             gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
         },
+        uploadTree = { treePicker.launch(null) },
         download = { entries ->
             askNotification()
             perform("加入下载队列", entries) { entry ->
@@ -386,6 +409,7 @@ fun NewMenu(actions: FileActions, onRestore: (() -> Unit)? = null) {
             DropdownMenuItem(text = { Text("新建文件夹") }, onClick = { open = false; actions.newFolder() })
             DropdownMenuItem(text = { Text("上传照片和视频") }, onClick = { open = false; actions.uploadMedia() })
             DropdownMenuItem(text = { Text("上传文件") }, onClick = { open = false; actions.upload() })
+            DropdownMenuItem(text = { Text("上传文件夹") }, onClick = { open = false; actions.uploadTree() })
             if (onRestore != null) {
                 DropdownMenuItem(text = { Text("找回删除的文件") }, onClick = { open = false; onRestore() })
             }

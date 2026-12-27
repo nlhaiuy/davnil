@@ -121,6 +121,7 @@ private fun Gallery(
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf<DavEntry?>(null) }
+    var info by remember { mutableStateOf<DavEntry?>(null) }
     var busy by remember { mutableStateOf(false) }
     val drag = remember { Animatable(0f) }
     val dismiss = with(LocalDensity.current) { 140.dp.toPx() }
@@ -211,6 +212,9 @@ private fun Gallery(
                         }
                     }
                 }, enabled = !busy) { Icon(painterResource(R.drawable.ic_share), "分享", tint = Color.White) }
+                IconButton({ info = current }) {
+                    Icon(painterResource(R.drawable.ic_info), "照片信息", tint = Color.White)
+                }
                 IconButton({ confirmDelete = current }) {
                     Icon(painterResource(R.drawable.ic_delete), "删除", tint = Color.White)
                 }
@@ -224,6 +228,8 @@ private fun Gallery(
             )
         }
     }
+
+    info?.let { PhotoInfo(it, loader) { info = null } }
 
     confirmDelete?.let { entry ->
         AlertDialog(
