@@ -16,7 +16,7 @@ private const val MAX_FILES = 500
 private const val MAX_FOLDERS = 200
 
 /** 手机上的一个文件夹；files 是直接放在里面的文件。 */
-private class LocalFolder(val path: List<String>, val files: MutableList<Uri> = mutableListOf())
+private class LocalFolder(val path: List<String>, val files: MutableList<LocalFile> = mutableListOf())
 
 /**
  * 把整个文件夹加入上传队列，保留目录结构。
@@ -46,7 +46,7 @@ suspend fun uploadFolder(
         remote[folder.path] = client.child(parent, own, directory = true).toString()
     }
     for (folder in folders) {
-        if (folder.files.isNotEmpty()) transfers.upload(folder.files, remote.getValue(folder.path))
+        if (folder.files.isNotEmpty()) transfers.uploadListed(folder.files, remote.getValue(folder.path))
     }
     return folders.sumOf { it.files.size }
 }
@@ -67,7 +67,9 @@ private suspend fun scan(context: Context, tree: Uri): Pair<String, List<LocalFo
         coroutineContext.ensureActive()
         val folder = folders[index]
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, ids[index])
-        val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
+        val columns = arrayOf(
+            Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_SIZE,
+        )
         val cursor = resolver.query(children, columns, null, null, null)
             ?: throw IOException("无法读取这个文件夹")
         cursor.use {
@@ -80,7 +82,8 @@ private suspend fun scan(context: Context, tree: Uri): Pair<String, List<LocalFo
                     folders.add(LocalFolder(folder.path + child))
                     ids.add(id)
                 } else {
-                    folder.files.add(DocumentsContract.buildDocumentUriUsingTree(tree, id))
+                    val size = if (it.isNull(3)) -1L else it.getLong(3)
+                    folder.files.add(LocalFile(DocumentsContract.buildDocumentUriUsingTree(tree, id), child, size))
                     files++
                 }
             }

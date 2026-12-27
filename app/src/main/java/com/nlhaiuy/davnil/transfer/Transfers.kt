@@ -44,6 +44,9 @@ data class Transfer(
     val offline: Boolean = false,
 )
 
+/** 名称和大小已经知道的手机文件。 */
+internal class LocalFile(val uri: Uri, val name: String, val size: Long)
+
 /** 传输队列。只在主线程修改，持久化后应用被回收也不丢。 */
 class Transfers private constructor(private val context: Context) {
     private val prefs = context.getSharedPreferences("transfers", Context.MODE_PRIVATE)
@@ -117,6 +120,13 @@ class Transfers private constructor(private val context: Context) {
                 }
             }
             Transfer(upload = true, name = name, remote = directory, local = uri.toString(), total = size)
+        }
+    )
+
+    /** 文件夹扫描时已读到名称和大小，授权也覆盖整个文件夹，不必在主线程上逐个查询。 */
+    internal fun uploadListed(files: List<LocalFile>, directory: String) = add(
+        files.map {
+            Transfer(upload = true, name = it.name, remote = directory, local = it.uri.toString(), total = it.size)
         }
     )
 
