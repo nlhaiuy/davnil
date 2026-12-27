@@ -43,7 +43,7 @@ fun Group(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = colors.copy(surface = colors.surfaceBright)) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(outer))
-                .background(colors.surfaceBright),
+                .background(colors.surfaceBright).padding(vertical = 4.dp),
         ) { content() }
     }
 }

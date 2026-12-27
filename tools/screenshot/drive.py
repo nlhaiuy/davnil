@@ -35,6 +35,7 @@ def center(node):
 def find(label, timeout=20, last=False):
     """按文字或无障碍描述查找；完全匹配优先。"""
     end = time.time() + timeout
+    scrolls = 0
     while True:
         all_nodes = nodes()
         for match in (lambda v: v == label, lambda v: label in v):
@@ -43,6 +44,10 @@ def find(label, timeout=20, last=False):
                 return center(hits[-1 if last else 0])
         if time.time() > end:
             raise RuntimeError(f"找不到「{label}」")
+        # 文件可能在屏幕下方，向上滑一段再找
+        if re.search(r"\.(mp3|mp4|zip|txt)$", label) and scrolls < 3:
+            shell("input swipe 500 1700 500 1100 300")
+            scrolls += 1
         time.sleep(1)
 
 
