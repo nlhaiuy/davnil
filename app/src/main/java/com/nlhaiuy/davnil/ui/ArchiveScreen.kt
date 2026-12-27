@@ -1,0 +1,345 @@
+package com.nlhaiuy.davnil.ui
+
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.os.Environment
+import android.provider.MediaStore
+import android.text.format.Formatter
+import android.webkit.MimeTypeMap
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import com.nlhaiuy.davnil.R
+import com.nlhaiuy.davnil.data.Archive
+import com.nlhaiuy.davnil.data.ArchiveItem
+import com.nlhaiuy.davnil.data.DavEntry
+import com.nlhaiuy.davnil.data.Offline
+import com.nlhaiuy.davnil.data.RemoteFile
+import com.nlhaiuy.davnil.data.WebDavClient
+import com.nlhaiuy.davnil.data.childrenOf
+import com.nlhaiuy.davnil.data.isImage
+import com.nlhaiuy.davnil.data.safeFileName
+import com.nlhaiuy.davnil.player.toUtf8
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
+import java.io.File
+import java.io.FileInputStream
+import java.io.OutputStream
+import kotlin.coroutines.coroutineContext
+
+private const val MAX_VIEW = 500L * 1024 * 1024
+private const val MAX_TEXT = 1024L * 1024
+
+/** 一次打开的压缩包：列目录、按需取出单个文件。 */
+private class Session(private val context: Context, private val client: WebDavClient, private val key: ArchiveFile) {
+    private var archive: Archive? = null
+    private val lock = Mutex()
+
+    suspend fun open(): List<ArchiveItem> = locked {
+        File(context.cacheDir, "open").deleteRecursively()
+        val local = Offline.file(context, key.url, key.size.takeIf { it >= 0 })
+        val channel = if (local != null) FileInputStream(local).channel else {
+            val size = key.size.takeIf { it >= 0 } ?: throw java.io.IOException("服务器没有给出文件大小")
+            RemoteFile(client, key.url, size)
+        }
+        Archive.open(channel, key.title).also { archive = it }.items
+    }
+
+    /** 取出到缓存；已经取过的直接用。 */
+    suspend fun file(item: ArchiveItem): File = locked {
+        val folder = File(context.cacheDir, "open/archive/${item.path.hashCode()}")
+        val target = File(folder, safeFileName(item.name))
+        if (!target.isFile) {
+            folder.mkdirs()
+            val part = File(folder, "part")
+            val job = coroutineContext
+            part.outputStream().use { checkNotNull(archive).extract(item, it, MAX_VIEW) { job.ensureActive() } }
+            if (!part.renameTo(target)) throw java.io.IOException("无法保存")
+        }
+        target
+    }
+
+    /** 存到系统的 Download/davnil。 */
+    suspend fun save(item: ArchiveItem) = locked {
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, safeFileName(item.name))
+            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/davnil")
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val resolver = context.contentResolver
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: throw java.io.IOException("无法创建下载文件")
+        var done = false
+        try {
+            val job = coroutineContext
+            resolver.openOutputStream(uri)!!.use { output: OutputStream ->
+                checkNotNull(archive).extract(item, output, Long.MAX_VALUE) { job.ensureActive() }
+            }
+            resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+            done = true
+        } finally {
+            if (!done) resolver.delete(uri, null, null)
+        }
+    }
+
+    suspend fun close() = withContext(NonCancellable) { locked { archive?.close() } }
+
+    private suspend fun <T> locked(block: suspend () -> T): T =
+        withContext(Dispatchers.IO) { lock.withLock { block() } }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ArchiveScreen(client: WebDavClient, key: ArchiveFile, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val session = remember(key) { Session(context.applicationContext, client, key) }
+    var items by remember { mutableStateOf<List<ArchiveItem>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var directory by rememberSaveable { mutableStateOf("") }
+    var busy by remember { mutableStateOf<Pair<String, Job>?>(null) }
+    var viewing by remember { mutableStateOf<ArchiveItem?>(null) }
+    var text by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
+
+    LaunchedEffect(session) {
+        try {
+            items = session.open()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = describe(e)
+        }
+    }
+    DisposableEffect(session) {
+        onDispose {
+            // 页面的协程已经取消，关闭另起一个
+            kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { session.close() }
+        }
+    }
+
+    fun work(label: String, block: suspend () -> Unit) {
+        if (busy != null) return
+        busy = label to scope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                scope.launch { snackbar.showSnackbar(describe(e)) }
+            } finally {
+                busy = null
+            }
+        }
+    }
+
+    fun extension(item: ArchiveItem) = item.name.substringAfterLast('.', "").lowercase()
+
+    fun open(item: ArchiveItem) {
+        when {
+            item.isDirectory -> directory = item.path
+            item.isPicture -> viewing = item
+            extension(item) in textExtensions && item.size <= MAX_TEXT -> work("正在读取…") {
+                val file = session.file(item)
+                text = item.name to withContext(Dispatchers.IO) {
+                    String(toUtf8(file.readBytes()), Charsets.UTF_8).removePrefix("\uFEFF").lines()
+                }
+            }
+            else -> work("正在解出…") {
+                val file = session.file(item)
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+                val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension(item)) ?: "*/*"
+                val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, type)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                view.clipData = ClipData.newRawUri(null, uri)
+                try {
+                    context.startActivity(view)
+                } catch (_: ActivityNotFoundException) {
+                    scope.launch { snackbar.showSnackbar("没有能打开此文件的应用") }
+                }
+            }
+        }
+    }
+
+    BackHandler(text != null || viewing != null || directory.isNotEmpty()) {
+        when {
+            text != null -> text = null
+            viewing != null -> viewing = null
+            else -> directory = directory.substringBeforeLast('/', "")
+        }
+    }
+
+    val children = remember(items, directory) { items?.let { childrenOf(it, directory) } }
+    val shownText = text
+    val shownImage = viewing
+
+    if (shownImage != null && children != null) {
+        val images = children.filter { !it.isDirectory && it.isPicture }
+        val pager = rememberPagerState(images.indexOf(shownImage).coerceAtLeast(0)) { images.size }
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            HorizontalPager(pager, key = { images[it].path }) { page ->
+                ArchiveImage(session, images[page])
+            }
+            IconButton({ viewing = null }, Modifier.safeDrawingPadding()) {
+                Icon(painterResource(R.drawable.ic_back), "返回", tint = Color.White)
+            }
+            Text(
+                "${pager.currentPage + 1}/${images.size}",
+                Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(top = 12.dp),
+                color = Color.White,
+            )
+        }
+        return
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        shownText?.first ?: directory.substringAfterLast('/').ifEmpty { key.title },
+                        maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
+                    )
+                },
+                navigationIcon = {
+                    IconButton({
+                        when {
+                            text != null -> text = null
+                            directory.isNotEmpty() -> directory = directory.substringBeforeLast('/', "")
+                            else -> onBack()
+                        }
+                    }) { Icon(painterResource(R.drawable.ic_back), "返回") }
+                },
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        Box(Modifier.padding(padding).fillMaxSize()) {
+            val message = error
+            when {
+                shownText != null -> SelectionContainer {
+                    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                        items(shownText.second) { Text(it) }
+                    }
+                }
+                message != null -> Text(
+                    "打不开这个压缩包\n$message", Modifier.align(Alignment.Center).padding(32.dp),
+                )
+                children == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                children.isEmpty() -> Text("压缩包是空的", Modifier.align(Alignment.Center))
+                else -> LazyColumn(Modifier.fillMaxSize()) {
+                    items(children, key = { it.path }) { item ->
+                        ListItem(
+                            headlineContent = { Text(item.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                            supportingContent = if (item.isDirectory) null else {
+                                { Text(Formatter.formatShortFileSize(context, item.size.coerceAtLeast(0))) }
+                            },
+                            leadingContent = {
+                                val icon = when {
+                                    item.isDirectory -> R.drawable.ic_folder
+                                    item.isPicture -> R.drawable.ic_eye
+                                    else -> R.drawable.ic_file
+                                }
+                                Icon(painterResource(icon), null)
+                            },
+                            trailingContent = if (item.isDirectory) null else {
+                                {
+                                    IconButton({
+                                        work("正在保存…") {
+                                            session.save(item)
+                                            scope.launch { snackbar.showSnackbar("已保存到 Download/davnil") }
+                                        }
+                                    }) { Icon(painterResource(R.drawable.ic_download), "保存到手机") }
+                                }
+                            },
+                            modifier = Modifier.clickable { open(item) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    busy?.let { (label, job) ->
+        AlertDialog(
+            onDismissRequest = {},
+            text = { Text(label) },
+            confirmButton = { TextButton({ job.cancel() }) { Text("取消") } },
+        )
+    }
+}
+
+private val ArchiveItem.isPicture: Boolean
+    get() = DavEntry(name, "", isDirectory, size, null).isImage
+
+@Composable
+private fun ArchiveImage(session: Session, item: ArchiveItem) {
+    var file by remember(item.path) { mutableStateOf<File?>(null) }
+    var error by remember(item.path) { mutableStateOf<String?>(null) }
+    LaunchedEffect(item.path) {
+        try {
+            file = session.file(item)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = describe(e)
+        }
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val loaded = file
+        when {
+            loaded != null -> ZoomableAsyncImage(loaded, item.name, Modifier.fillMaxSize())
+            error != null -> Text(error.orEmpty(), color = Color.White)
+            else -> CircularProgressIndicator()
+        }
+    }
+}

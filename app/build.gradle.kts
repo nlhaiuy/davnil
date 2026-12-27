@@ -54,7 +54,10 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-navigation3:2.11.1")
     implementation("androidx.navigation3:navigation3-runtime:1.2.2")
     implementation("androidx.navigation3:navigation3-ui:1.2.2")
-    implementation("com.squareup.okhttp3:okhttp:5.3.1")
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
+    // 在线查看 zip 和 7z；xz 是 7z 常用的 LZMA 算法
+    implementation("org.apache.commons:commons-compress:1.28.0")
+    implementation("org.tukaani:xz:1.13")
     implementation("dev.jdtech.mpv:libmpv:1.1.0")
     implementation("androidx.media3:media3-exoplayer:1.11.2")
     implementation("androidx.media3:media3-session:1.11.2")
@@ -68,5 +71,5 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // Android 自带 org.json，单元测试里需要真实实现
     testImplementation("org.json:json:20250517")
-    testImplementation("com.squareup.okhttp3:mockwebserver3:5.3.1")
+    testImplementation("com.squareup.okhttp3:mockwebserver3:5.5.1")
 }

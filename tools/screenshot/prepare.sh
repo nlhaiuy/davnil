@@ -28,6 +28,7 @@ for n in 1 2; do
 done
 printf '1\n00:00:00,000 --> 00:02:00,000\n这是一条外挂字幕\n' > "$data/视频/旅行/第 1 集.srt"
 printf '清单\n1. 护照\n2. 充电器\n' > "$data/出行清单.txt"
+(cd "$data" && zip -q -r "照片打包.zip" 照片 出行清单.txt)
 head -c 3000000 /dev/urandom > "$data/备份 2026-12.zip"
 
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout "$work/ca.key" -out "$work/ca.pem" -subj "/CN=davnil test CA" \

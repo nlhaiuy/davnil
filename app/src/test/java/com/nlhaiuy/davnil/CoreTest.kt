@@ -235,4 +235,67 @@ class CoreTest {
         val order = com.nlhaiuy.davnil.player.orderWithNext(listOf(2, 0, 3, 4, 1), current = 3, next = listOf(1, 2))
         assertEquals(listOf(0, 3, 1, 2, 4), order.toList())
     }
+
+    /** 用本机服务器按 Range 提供 data，记录传了多少字节。 */
+    private fun openRemote(data: ByteArray, name: String, block: (com.nlhaiuy.davnil.data.Archive, () -> Int) -> Unit) {
+        val server = MockWebServer()
+        var sent = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val (start, end) = request.headers["Range"]!!.removePrefix("bytes=").split("-").map { it.toInt() }
+                val part = data.copyOfRange(start, end + 1)
+                sent += part.size
+                return MockResponse.Builder().code(206).body(okio.Buffer().write(part)).build()
+            }
+        }
+        server.start()
+        try {
+            val url = server.url("/dav/$name").toString()
+            val client = WebDavClient(Account(server.url("/dav/").toString(), "u", "p"))
+            val file = com.nlhaiuy.davnil.data.RemoteFile(client, url, data.size.toLong())
+            com.nlhaiuy.davnil.data.Archive.open(file, name).use { block(it) { sent } }
+        } finally {
+            server.close()
+        }
+    }
+
+    private fun com.nlhaiuy.davnil.data.Archive.text(path: String): String {
+        val output = java.io.ByteArrayOutputStream()
+        extract(items.first { it.path == path }, output, 1L shl 20) {}
+        return output.toString("UTF-8")
+    }
+
+    @Test
+    fun readsRemoteZipWithoutDownloadingIt() {
+        val bytes = java.io.ByteArrayOutputStream()
+        // 中文系统打的包：文件名是 GBK，且没有标记
+        java.util.zip.ZipOutputStream(bytes, Charset.forName("GBK")).use { zip ->
+            zip.putNextEntry(java.util.zip.ZipEntry("大文件.bin"))
+            zip.write(java.util.Random(1).let { random -> ByteArray(4 shl 20).also(random::nextBytes) })
+            zip.putNextEntry(java.util.zip.ZipEntry("资料/说明.txt"))
+            zip.write("你好".toByteArray())
+        }
+        val data = bytes.toByteArray()
+        openRemote(data, "a.zip") { archive, sent ->
+            val top = com.nlhaiuy.davnil.data.childrenOf(archive.items, "")
+            assertEquals(listOf("资料", "大文件.bin"), top.map { it.name })
+            assertEquals("你好", archive.text("资料/说明.txt"))
+            org.junit.Assert.assertTrue("下载了 ${sent()} 字节", sent() < data.size / 2)
+        }
+    }
+
+    @Test
+    fun readsRemoteSevenZip() {
+        val channel = org.apache.commons.compress.utils.SeekableInMemoryByteChannel()
+        val writer = org.apache.commons.compress.archivers.sevenz.SevenZOutputFile(channel)
+        val entry = org.apache.commons.compress.archivers.sevenz.SevenZArchiveEntry()
+        entry.name = "目录/说明.txt"
+        writer.putArchiveEntry(entry)
+        writer.write("七".toByteArray())
+        writer.closeArchiveEntry()
+        writer.finish()
+        val data = channel.array().copyOf(channel.size().toInt())
+        writer.close()
+        openRemote(data, "a.7z") { archive, _ -> assertEquals("七", archive.text("目录/说明.txt")) }
+    }
 }

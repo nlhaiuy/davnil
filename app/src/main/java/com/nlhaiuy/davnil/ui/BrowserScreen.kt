@@ -100,6 +100,7 @@ import com.nlhaiuy.davnil.data.isInfiniCloud
 import com.nlhaiuy.davnil.data.thumbnailUrl
 import com.nlhaiuy.davnil.data.isAudio
 import com.nlhaiuy.davnil.data.isImage
+import com.nlhaiuy.davnil.data.isArchive
 import com.nlhaiuy.davnil.data.modifiedDay
 import com.nlhaiuy.davnil.transfer.Transfers
 import com.nlhaiuy.davnil.data.isVideo
@@ -233,6 +234,7 @@ fun BrowserScreen(
             entry.isAudio -> music?.playFolder(
                 shown.orEmpty().filter { it.isAudio && parentOf(it.url) == parentOf(entry.url) }, entry.url,
             )
+            entry.isArchive -> onOpen(ArchiveFile(entry.url, entry.name, entry.size ?: -1))
             entry.name.substringAfterLast('.', "").lowercase() in textExtensions && (entry.size ?: 0) <= 1024 * 1024 ->
                 onOpen(TextFile(entry.url, entry.name))
             opening == null -> opening = scope.launch {

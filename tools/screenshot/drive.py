@@ -244,6 +244,19 @@ def row_menu(label):
     tap(min(buttons, key=lambda point: abs(point[1] - y)))
 
 
+@section("archive")
+def _():
+    files_root()
+    tap("照片打包.zip")
+    time.sleep(2)
+    shot("34-archive")
+    tap("照片")
+    shot("35-archive-folder")
+    tap("IMG_20261201")
+    time.sleep(2)
+    shot("36-archive-image")
+
+
 @section("shuffle-play-next")
 def _():
     files_root()

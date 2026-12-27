@@ -40,6 +40,7 @@ import com.nlhaiuy.davnil.data.DavEntry
 import com.nlhaiuy.davnil.data.Offline
 import com.nlhaiuy.davnil.data.isAudio
 import com.nlhaiuy.davnil.data.isImage
+import com.nlhaiuy.davnil.data.isArchive
 import com.nlhaiuy.davnil.data.isVideo
 import kotlinx.coroutines.launch
 
@@ -64,6 +65,7 @@ fun OfflineScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
                 items.map { DavEntry(it.name, it.url, false, it.file.length(), null) }.filter { it.isAudio },
                 item.url,
             )
+            entry.isArchive -> onOpen(ArchiveFile(item.url, item.name, item.file.length()))
             item.name.substringAfterLast('.', "").lowercase() in textExtensions && item.file.length() <= 1024 * 1024 ->
                 onOpen(TextFile(item.url, item.name))
             else -> {
