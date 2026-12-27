@@ -11,6 +11,7 @@ import android.net.NetworkRequest
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.nlhaiuy.davnil.data.DavEntry
+import com.nlhaiuy.davnil.data.Diagnostics
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -162,6 +163,8 @@ class Transfers private constructor(private val context: Context) {
         // 同一 ID 重复安排会打断正在运行的任务
         if (serviceRunning || _items.value.none { it.status == Status.QUEUED }) return
         val network = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            // 默认要求不是 VPN，开着代理时任务会一直排队
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
             .apply { if (wifiOnly) addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
             .build()
         val bytes = _items.value.filter { it.status == Status.QUEUED }.sumOf { it.total.coerceAtLeast(0) }
@@ -170,7 +173,23 @@ class Transfers private constructor(private val context: Context) {
             .setRequiredNetwork(network)
             .setEstimatedNetworkBytes(bytes, bytes)
             .build()
-        context.getSystemService(JobScheduler::class.java).schedule(job)
+        if (context.getSystemService(JobScheduler::class.java).schedule(job) != JobScheduler.RESULT_SUCCESS) {
+            Diagnostics.record("传输", "系统拒绝安排传输任务")
+        }
+    }
+
+    /** 任务还没开始时说明原因；正在运行时返回 null。 */
+    fun waitingReason(): String? {
+        if (serviceRunning) return null
+        return when (val reason = context.getSystemService(JobScheduler::class.java).getPendingJobReason(JOB_ID)) {
+            JobScheduler.PENDING_JOB_REASON_CONSTRAINT_CONNECTIVITY ->
+                if (wifiOnly) "正在等待 Wi-Fi（可在设置中更改）" else "正在等待网络连接"
+            JobScheduler.PENDING_JOB_REASON_BACKGROUND_RESTRICTION ->
+                "系统限制了后台活动，请在系统设置里允许 davnil 后台运行"
+            JobScheduler.PENDING_JOB_REASON_EXECUTING -> null
+            JobScheduler.PENDING_JOB_REASON_INVALID_JOB_ID -> "任务没有安排成功，请重新打开本页"
+            else -> "系统暂未开始任务（原因代码 $reason）"
+        }
     }
 
     private fun save() {

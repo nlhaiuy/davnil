@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -47,6 +48,16 @@ fun TransferScreen() {
     val items by transfers.items.collectAsStateWithLifecycle()
     // 打开本页时继续未完成的任务
     LaunchedEffect(Unit) { transfers.schedule() }
+    var waiting by remember { mutableStateOf<String?>(null) }
+    val queued = items.any { it.status == Status.QUEUED }
+    LaunchedEffect(queued) {
+        waiting = null
+        while (queued) {
+            // 给系统一点启动时间
+            delay(3_000)
+            waiting = transfers.waitingReason()
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -57,9 +68,7 @@ fun TransferScreen() {
         },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
-            if (transfers.wifiOnly && items.any { it.status == Status.QUEUED }) {
-                Text("仅在 Wi-Fi 下传输，可在设置中更改", Modifier.align(Alignment.BottomCenter).padding(16.dp))
-            }
+            waiting?.let { Text(it, Modifier.align(Alignment.BottomCenter).padding(16.dp)) }
             if (items.isEmpty()) Text("没有传输任务", Modifier.align(Alignment.Center))
             LazyColumn(Modifier.fillMaxSize()) {
                 val (done, active) = items.asReversed().partition { it.status == Status.DONE }
