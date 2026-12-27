@@ -101,6 +101,11 @@ def section(name):
 def _():
     restart()
     find("登录")
+    # 测试包版本号低，会提示更新；关掉后一天内不再检查
+    try:
+        tap("以后再说", timeout=15)
+    except RuntimeError:
+        pass
     shot("01-login")
     tap("服务器地址")
     shell("input keycombination 113 29")
