@@ -1,5 +1,6 @@
 package com.nlhaiuy.davnil.ui
 
+import androidx.compose.ui.graphics.Color
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -123,7 +124,10 @@ private fun TransferRow(item: Transfer, transfers: Transfers) {
         headlineContent = { Text(item.name) },
         supportingContent = {
             androidx.compose.foundation.layout.Column {
-                Text(status)
+                Text(
+                    status,
+                    color = if (item.status == Status.FAILED) MaterialTheme.colorScheme.error else Color.Unspecified,
+                )
                 if (item.status == Status.RUNNING && item.total > 0) {
                     LinearProgressIndicator(
                         progress = { item.done.toFloat() / item.total },

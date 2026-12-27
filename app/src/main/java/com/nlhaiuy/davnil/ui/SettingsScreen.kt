@@ -1,5 +1,7 @@
 package com.nlhaiuy.davnil.ui
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import android.app.KeyguardManager
 import com.nlhaiuy.davnil.data.Offline
 import com.nlhaiuy.davnil.player.AudioCache
@@ -108,22 +110,20 @@ fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> U
             }
             ListItem(
                 headlineContent = { Text("移动网络下加载缩略图") },
-                trailingContent = {
-                    Switch(metered, {
-                        metered = it
-                        model.meteredThumbnails = it
-                    })
+                trailingContent = { Switch(metered, null) },
+                modifier = Modifier.toggleable(metered, role = Role.Switch) {
+                    metered = it
+                    model.meteredThumbnails = it
                 },
             )
             Section("播放")
             var videoWarning by remember { mutableStateOf(model.meteredVideoWarning) }
             ListItem(
                 headlineContent = { Text("用流量播放视频前提醒") },
-                trailingContent = {
-                    Switch(videoWarning, {
-                        videoWarning = it
-                        model.meteredVideoWarning = it
-                    })
+                trailingContent = { Switch(videoWarning, null) },
+                modifier = Modifier.toggleable(videoWarning, role = Role.Switch) {
+                    videoWarning = it
+                    model.meteredVideoWarning = it
                 },
             )
             Stepper("字幕字号", "${(scale * 100).roundToInt()}%") { step ->
@@ -165,11 +165,10 @@ fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> U
             Section("传输与存储")
             ListItem(
                 headlineContent = { Text("仅在 Wi-Fi 下上传下载") },
-                trailingContent = {
-                    Switch(wifiOnly, {
-                        wifiOnly = it
-                        transfers.wifiOnly = it
-                    })
+                trailingContent = { Switch(wifiOnly, null) },
+                modifier = Modifier.toggleable(wifiOnly, role = Role.Switch) {
+                    wifiOnly = it
+                    transfers.wifiOnly = it
                 },
             )
             ListItem(
@@ -201,11 +200,10 @@ fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> U
                 supportingContent = {
                     Text(if (secure) "离开超过 30 秒后需要指纹或锁屏密码" else "请先在系统里设置锁屏密码")
                 },
-                trailingContent = {
-                    Switch(appLock, {
-                        appLock = it
-                        model.appLock = it
-                    }, enabled = secure)
+                trailingContent = { Switch(appLock, null, enabled = secure) },
+                modifier = Modifier.toggleable(appLock, enabled = secure, role = Role.Switch) {
+                    appLock = it
+                    model.appLock = it
                 },
             )
             ListItem(

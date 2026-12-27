@@ -1,5 +1,9 @@
 package com.nlhaiuy.davnil.ui
 
+import com.nlhaiuy.davnil.transfer.Transfers
+import com.nlhaiuy.davnil.transfer.Status
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Badge
 import android.content.Context
 import com.nlhaiuy.davnil.data.Update
 import com.nlhaiuy.davnil.data.Updater
@@ -186,12 +190,22 @@ private fun Navigation(model: AppModel, client: WebDavClient) {
 
     // 标签页压在文件栈之上，切换时各层目录和滚动位置不丢
     fun selectTab(tab: NavKey?) {
+        // 已经在文件页时再点一次，回到根目录
+        if (tab == null && backStack.lastOrNull() is Browse) {
+            while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+            return
+        }
         while (backStack.lastOrNull().let { it == TransferList || it == SettingsPage || it == OfflineFiles }) {
             backStack.removeAt(backStack.lastIndex)
         }
         if (tab != null) backStack.add(tab)
     }
     val shared by model.shared.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val transfers = remember { Transfers.get(context.applicationContext) }
+    val queue by transfers.items.collectAsStateWithLifecycle()
+    val pending = queue.count { it.status != Status.DONE }
+    val anyFailed = queue.any { it.status == Status.FAILED }
     Column(Modifier.fillMaxSize()) {
     NavDisplay(
         modifier = Modifier.weight(1f)
@@ -272,7 +286,15 @@ private fun Navigation(model: AppModel, client: WebDavClient) {
             NavigationBarItem(
                 selected = if (tab == null) top is Browse else top == tab,
                 onClick = { selectTab(tab) },
-                icon = { Icon(painterResource(icon), contentDescription = null) },
+                icon = {
+                    BadgedBox(badge = {
+                        // 未完成的传输数量；有失败时用醒目的错误色
+                        if (tab == TransferList && pending > 0) Badge(
+                            containerColor = if (anyFailed) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.primary,
+                        ) { Text("$pending") }
+                    }) { Icon(painterResource(icon), contentDescription = null) }
+                },
                 label = { Text(label) },
             )
         }

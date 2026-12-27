@@ -1,5 +1,7 @@
 package com.nlhaiuy.davnil.ui
 
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,6 +48,29 @@ fun LoginScreen(model: AppModel) {
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
+    val ready = !busy && url.isNotBlank() && user.isNotBlank() && password.isNotEmpty()
+    fun login() {
+        // 键盘上的“完成”也走这里，条件不满足时忽略
+        if (busy || url.isBlank() || user.isBlank() || password.isEmpty()) return
+        if (!url.trim().startsWith("https://")) {
+            error = "请使用 https 地址"
+            return
+        }
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                model.login(Account(url.trim(), user.trim(), password.trim()))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = describe(e)
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     Column(
         modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding()
             .verticalScroll(rememberScrollState()).padding(24.dp),
@@ -54,11 +79,13 @@ fun LoginScreen(model: AppModel) {
         Text("连接 WebDAV", style = MaterialTheme.typography.headlineMedium)
         OutlinedTextField(
             url, { url = it }, Modifier.fillMaxWidth(), label = { Text("服务器地址") }, singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = ImeAction.Next,
+            ),
         )
         OutlinedTextField(
             user, { user = it }, Modifier.fillMaxWidth(), label = { Text("连接 ID") }, singleLine = true,
-            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
         )
         OutlinedTextField(
             password, { password = it }, Modifier.fillMaxWidth(), label = { Text("应用密码") }, singleLine = true,
@@ -71,31 +98,14 @@ fun LoginScreen(model: AppModel) {
                     )
                 }
             },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { login() }),
         )
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Button(
-            enabled = !busy && url.isNotBlank() && user.isNotBlank() && password.isNotEmpty(),
+            enabled = ready,
             modifier = Modifier.fillMaxWidth(),
-            onClick = {
-                if (!url.trim().startsWith("https://")) {
-                    error = "请使用 https 地址"
-                    return@Button
-                }
-                busy = true
-                error = null
-                scope.launch {
-                    try {
-                        model.login(Account(url.trim(), user.trim(), password.trim()))
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        error = describe(e)
-                    } finally {
-                        busy = false
-                    }
-                }
-            },
+            onClick = ::login,
         ) { Text(if (busy) "连接中…" else "登录") }
     }
 }

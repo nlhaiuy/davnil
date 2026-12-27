@@ -107,6 +107,19 @@ fun OfflineScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
                     ListItem(
                         headlineContent = { Text(item.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                         supportingContent = { Text(Formatter.formatShortFileSize(context, item.file.length())) },
+                        leadingContent = {
+                            val entry = DavEntry(item.name, item.url, false, null, null)
+                            Icon(
+                                painterResource(
+                                    when {
+                                        entry.isVideo -> R.drawable.ic_video
+                                        entry.isAudio -> R.drawable.ic_music
+                                        else -> R.drawable.ic_file
+                                    }
+                                ),
+                                contentDescription = null,
+                            )
+                        },
                         trailingContent = {
                             IconButton({
                                 Offline.remove(context, item.url)
