@@ -1,5 +1,6 @@
 package com.nlhaiuy.davnil.ui
 
+import androidx.compose.foundation.lazy.itemsIndexed
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
@@ -105,21 +106,19 @@ fun OfflineScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
                         Modifier.padding(16.dp),
                     )
                 }
-                items(items, key = { it.url }) { item ->
+                itemsIndexed(items, key = { _, it -> it.url }) { index, item ->
                     ListItem(
+                        colors = groupColors(),
                         headlineContent = { Text(item.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                         supportingContent = { Text(Formatter.formatShortFileSize(context, item.file.length())) },
                         leadingContent = {
                             val entry = DavEntry(item.name, item.url, false, null, null)
-                            Icon(
-                                painterResource(
-                                    when {
-                                        entry.isVideo -> R.drawable.ic_video
-                                        entry.isAudio -> R.drawable.ic_music
-                                        else -> R.drawable.ic_file
-                                    }
-                                ),
-                                contentDescription = null,
+                            TypeBadge(
+                                when {
+                                    entry.isVideo -> R.drawable.ic_video
+                                    entry.isAudio -> R.drawable.ic_music
+                                    else -> R.drawable.ic_file
+                                },
                             )
                         },
                         trailingContent = {
@@ -128,7 +127,7 @@ fun OfflineScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
                                 items = Offline.list(context)
                             }) { Icon(painterResource(R.drawable.ic_delete), "移除离线") }
                         },
-                        modifier = Modifier.clickable { open(item) },
+                        modifier = Modifier.groupItem(index, items.size).clickable { open(item) },
                     )
                 }
                 if (unknown.isNotEmpty()) item {

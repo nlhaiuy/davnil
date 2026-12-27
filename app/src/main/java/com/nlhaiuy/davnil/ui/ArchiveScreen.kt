@@ -1,5 +1,6 @@
 package com.nlhaiuy.davnil.ui
 
+import androidx.compose.foundation.lazy.itemsIndexed
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ContentValues
@@ -274,11 +275,12 @@ fun ArchiveScreen(client: WebDavClient, key: ArchiveFile, onBack: () -> Unit) {
                 message != null -> Text(
                     "打不开这个压缩包\n$message", Modifier.align(Alignment.Center).padding(32.dp),
                 )
-                children == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                children == null -> Loading(Modifier.align(Alignment.Center))
                 children.isEmpty() -> Text("压缩包是空的", Modifier.align(Alignment.Center))
                 else -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(children, key = { it.path }) { item ->
+                    itemsIndexed(children, key = { _, it -> it.path }) { index, item ->
                         ListItem(
+                            colors = groupColors(),
                             headlineContent = { Text(item.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                             supportingContent = if (item.isDirectory) null else {
                                 { Text(Formatter.formatShortFileSize(context, item.size.coerceAtLeast(0))) }
@@ -289,7 +291,7 @@ fun ArchiveScreen(client: WebDavClient, key: ArchiveFile, onBack: () -> Unit) {
                                     item.isPicture -> R.drawable.ic_eye
                                     else -> R.drawable.ic_file
                                 }
-                                Icon(painterResource(icon), null)
+                                TypeBadge(icon)
                             },
                             trailingContent = if (item.isDirectory) null else {
                                 {
@@ -301,7 +303,7 @@ fun ArchiveScreen(client: WebDavClient, key: ArchiveFile, onBack: () -> Unit) {
                                     }) { Icon(painterResource(R.drawable.ic_download), "保存到手机") }
                                 }
                             },
-                            modifier = Modifier.clickable { open(item) },
+                            modifier = Modifier.groupItem(index, children.size).clickable { open(item) },
                         )
                     }
                 }

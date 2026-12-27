@@ -1,5 +1,12 @@
 package com.nlhaiuy.davnil.ui
 
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.MediumFlexibleTopAppBar
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
@@ -254,7 +261,10 @@ fun BrowserScreen(
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
 
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val barColors = TopAppBarDefaults.topAppBarColors(scrolledContainerColor = MaterialTheme.colorScheme.surface)
     Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             Column {
             if (selection.isNotEmpty()) SelectionTopBar(
@@ -269,27 +279,19 @@ fun BrowserScreen(
                         }
                     }
                 },
-            ) else TopAppBar(
-                title = {
-                    val text = query
-                    if (text == null) {
-                        Text(key.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    } else {
-                        val focus = remember { FocusRequester() }
-                        // 从打开的文件返回时已有关键词，不再弹键盘
-                        LaunchedEffect(Unit) { if (text.isEmpty()) focus.requestFocus() }
-                        TextField(
-                            text, { query = it }, Modifier.fillMaxWidth().focusRequester(focus),
-                            placeholder = { Text("搜索当前文件夹") }, singleLine = true,
-                            trailingIcon = {
-                                if (text.isNotEmpty()) IconButton({
-                                    query = ""
-                                    focus.requestFocus()
-                                }) { Icon(painterResource(R.drawable.ic_close), "清除") }
-                            },
-                        )
-                    }
-                },
+            ) else if (query == null) {
+                val folders = entries.orEmpty().count { it.isDirectory }
+                val files = entries.orEmpty().size - folders
+                val summary = listOfNotNull(
+                    "$folders 个文件夹".takeIf { folders > 0 }, "$files 个文件".takeIf { files > 0 },
+                ).joinToString(" · ")
+                MediumFlexibleTopAppBar(
+                    title = { Text(key.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    subtitle = if (summary.isEmpty()) null else {
+                        { Text(summary) }
+                    },
+                    scrollBehavior = scrollBehavior,
+                    colors = barColors,
                 navigationIcon = {
                     if (query != null) IconButton({ query = null }) {
                         Icon(painterResource(R.drawable.ic_back), contentDescription = "退出搜索")
@@ -355,6 +357,31 @@ fun BrowserScreen(
                             }
                         }
                     }
+                },
+                )
+            } else TopAppBar(
+                title = {
+                    val text = query.orEmpty()
+                    val focus = remember { FocusRequester() }
+                    // 从打开的文件返回时已有关键词，不再弹键盘
+                    LaunchedEffect(Unit) { if (text.isEmpty()) focus.requestFocus() }
+                    TextField(
+                        text, { query = it }, Modifier.fillMaxWidth().padding(end = 12.dp).focusRequester(focus),
+                        placeholder = { Text("搜索当前文件夹") }, singleLine = true, shape = CircleShape,
+                        colors = TextFieldDefaults.colors(
+                            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                        ),
+                        trailingIcon = {
+                            if (text.isNotEmpty()) IconButton({
+                                query = ""
+                                focus.requestFocus()
+                            }) { Icon(painterResource(R.drawable.ic_close), "清除") }
+                        },
+                    )
+                },
+                colors = barColors,
+                navigationIcon = {
+                    IconButton({ query = null }) { Icon(painterResource(R.drawable.ic_back), "退出搜索") }
                 },
             )
             PathBar(client, key.directory, onJump)
@@ -457,8 +484,13 @@ fun BrowserScreen(
                     }
                 }
             } else {
-                LazyColumn(Modifier.fillMaxSize(), state = listState) {
-                    items(list, key = { it.url }) { entry ->
+                val groups = list.partition { it.isDirectory }.toList().filter { it.isNotEmpty() }
+                LazyColumn(
+                    Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(vertical = 4.dp),
+                ) {
+                  groups.forEachIndexed { number, group ->
+                    if (number > 0) item(key = "gap") { Box(Modifier.height(10.dp)) }
+                    itemsIndexed(group, key = { _, it -> it.url }) { index, entry ->
                         val progress = remember(entry.url, resumes) {
                             if (entry.isVideo) model.progress(entry.url) else null
                         }
@@ -468,6 +500,7 @@ fun BrowserScreen(
                         }
                         EntryRow(
                             client, entry, loader, allowNetwork,
+                            index = index, count = group.size,
                             offline = offline,
                             selected = entry.url in selection,
                             location = if (deep != null) folderWithin(key.directory, entry.url) else null,
@@ -491,6 +524,7 @@ fun BrowserScreen(
                             }
                         }
                     }
+                  }
                 }
             }
             if (list != null && list.isEmpty()) Box(Modifier.align(Alignment.Center)) { Text(if (query == null) "空文件夹" else "没有匹配项") }
@@ -581,6 +615,8 @@ private fun EntryRow(
     entry: DavEntry,
     loader: ImageLoader,
     allowNetwork: Boolean,
+    index: Int,
+    count: Int,
     selected: Boolean,
     playing: Boolean,
     progress: Float?,
@@ -599,14 +635,18 @@ private fun EntryRow(
         "已看".takeIf { watched },
         "已离线".takeIf { offline },
     ).joinToString(" · ")
-    ListItem(
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        headlineContent = {
-            Text(
-                entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                color = if (playing) MaterialTheme.colorScheme.primary else Color.Unspecified,
-            )
+    SegmentedListItem(
+        selected = selected,
+        onClick = onClick,
+        onLongClick = onLongClick,
+        shapes = ListItemDefaults.segmentedShapes(index, count),
+        modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 2.dp),
+        colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceBright),
+        verticalAlignment = Alignment.CenterVertically,
+        leadingContent = {
+            Thumbnail(client, entry, loader, allowNetwork, Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)))
         },
+        trailingContent = trailing,
         supportingContent = {
             Column {
                 if (details.isNotEmpty()) Text(details)
@@ -616,12 +656,12 @@ private fun EntryRow(
                 )
             }
         },
-        leadingContent = {
-            Thumbnail(client, entry, loader, allowNetwork, Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)))
-        },
-        trailingContent = trailing,
-        modifier = Modifier.selectable(selected, onClick, onLongClick),
-    )
+    ) {
+        Text(
+            entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            color = if (playing) MaterialTheme.colorScheme.primary else Color.Unspecified,
+        )
+    }
 }
 
 /** 单击打开，长按多选；选中项加底色。 */
@@ -642,7 +682,7 @@ private fun Thumbnail(client: WebDavClient, entry: DavEntry, loader: ImageLoader
     }
     var shown by remember(entry.cacheKey) { mutableStateOf(false) }
     Box(modifier, contentAlignment = Alignment.Center) {
-        if (!shown) Icon(painterResource(icon), contentDescription = null, Modifier.size(32.dp))
+        if (!shown) TypeBadge(icon, Modifier.fillMaxSize())
         if (entry.isVideo) {
             // 视频只在不计流量的网络上生成缩略图
             val frame by produceState<File?>(null, entry.cacheKey, allowNetwork) {

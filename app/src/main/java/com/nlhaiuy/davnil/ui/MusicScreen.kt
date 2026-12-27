@@ -1,5 +1,11 @@
 package com.nlhaiuy.davnil.ui
 
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilledIconToggleButton
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.BoxWithConstraints
 import android.os.SystemClock
@@ -88,7 +94,10 @@ fun MiniPlayer(music: Music, onOpen: () -> Unit) {
             delay(1_000)
         } while (state.playing)
     }
-    Surface(tonalElevation = 3.dp) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceBright,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+    ) {
         Column(Modifier.clickable(onClick = onOpen).navigationBarsPadding()) {
             LinearProgressIndicator(
                 progress = { if (state.duration > 0) position.toFloat() / state.duration else 0f },
@@ -220,7 +229,7 @@ fun MusicScreen(model: AppModel, client: WebDavClient, onBack: () -> Unit) {
         if (music == null) return@Scaffold
         val state = music.state
         Column(
-            Modifier.padding(padding).fillMaxSize().padding(horizontal = 24.dp),
+            Modifier.padding(padding).fillMaxSize().padding(horizontal = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             var showLyrics by rememberSaveable { mutableStateOf(true) }
@@ -231,7 +240,7 @@ fun MusicScreen(model: AppModel, client: WebDavClient, onBack: () -> Unit) {
                 if (showLyrics && lyrics.isNotEmpty()) {
                     Lyrics(lyrics, position) { music.player.seekTo(it) }
                 } else {
-                    Cover(state.artwork, Modifier.padding(16.dp).aspectRatio(1f).clip(RoundedCornerShape(24.dp)))
+                    Cover(state.artwork, Modifier.padding(8.dp).aspectRatio(1f).clip(RoundedCornerShape(40.dp)))
                 }
             }
             if (lyrics.isNotEmpty()) TextButton({ showLyrics = !showLyrics }) {
@@ -252,41 +261,58 @@ fun MusicScreen(model: AppModel, client: WebDavClient, onBack: () -> Unit) {
                     dragging = null
                 },
                 valueRange = 0f..duration.toFloat(),
+                // 播放时进度条起波浪，暂停时变直
+                track = { slider ->
+                    LinearWavyProgressIndicator(
+                        progress = { (slider.value / duration).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                        amplitude = { if (state.playing) 1f else 0f },
+                    )
+                },
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(clock((dragging?.toLong() ?: position) / 1000.0))
                 Text(clock(state.duration / 1000.0))
             }
             Row(
-                Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 24.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton({ music.player.shuffleModeEnabled = !state.shuffle }) {
-                    Icon(
-                        painterResource(R.drawable.ic_shuffle), if (state.shuffle) "关闭随机" else "随机播放",
-                        tint = if (state.shuffle) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-                    )
+                FilledIconToggleButton(
+                    state.shuffle, { music.player.shuffleModeEnabled = it }, Modifier.size(48.dp),
+                    colors = IconButtonDefaults.filledTonalIconToggleButtonColors(),
+                ) {
+                    Icon(painterResource(R.drawable.ic_shuffle), if (state.shuffle) "关闭随机" else "随机播放")
                 }
-                IconButton({ music.player.seekToPrevious() }) {
+                FilledTonalIconButton({ music.player.seekToPrevious() }, Modifier.size(64.dp)) {
                     Icon(painterResource(R.drawable.ic_previous), "上一首")
                 }
-                IconButton(music::togglePause, Modifier.size(72.dp)) {
+                // 播放时是圆角方块，暂停时是圆
+                FilledIconButton(
+                    music::togglePause, Modifier.size(96.dp),
+                    shape = RoundedCornerShape(animateDpAsState(if (state.playing) 28.dp else 48.dp).value),
+                ) {
                     Icon(
                         painterResource(if (state.playing) R.drawable.ic_pause else R.drawable.ic_play),
                         "播放或暂停", Modifier.size(48.dp),
                     )
                 }
-                IconButton({ music.player.seekToNext() }) {
+                FilledTonalIconButton({ music.player.seekToNext() }, Modifier.size(64.dp)) {
                     Icon(painterResource(R.drawable.ic_next), "下一首")
                 }
-                IconButton({
-                    music.player.repeatMode = when (state.repeat) {
-                        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-                        Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-                        else -> Player.REPEAT_MODE_OFF
-                    }
-                }) {
+                FilledIconToggleButton(
+                    state.repeat != Player.REPEAT_MODE_OFF,
+                    {
+                        music.player.repeatMode = when (state.repeat) {
+                            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                            else -> Player.REPEAT_MODE_OFF
+                        }
+                    },
+                    Modifier.size(48.dp),
+                    colors = IconButtonDefaults.filledTonalIconToggleButtonColors(),
+                ) {
                     val one = state.repeat == Player.REPEAT_MODE_ONE
                     Icon(
                         painterResource(if (one) R.drawable.ic_repeat_one else R.drawable.ic_repeat),
@@ -295,8 +321,6 @@ fun MusicScreen(model: AppModel, client: WebDavClient, onBack: () -> Unit) {
                             Player.REPEAT_MODE_ONE -> "单曲循环"
                             else -> "不循环"
                         },
-                        tint = if (state.repeat == Player.REPEAT_MODE_OFF) LocalContentColor.current
-                        else MaterialTheme.colorScheme.primary,
                     )
                 }
             }

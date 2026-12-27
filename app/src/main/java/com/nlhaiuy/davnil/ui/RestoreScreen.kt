@@ -1,5 +1,6 @@
 package com.nlhaiuy.davnil.ui
 
+import androidx.compose.foundation.lazy.itemsIndexed
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -81,7 +82,7 @@ fun RestoreScreen(model: AppModel, client: WebDavClient, key: RestoreList, onBac
                     TextButton({ attempt++ }) { Text("重试") }
                 }
                 list == null -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator()
+                    Loading()
                     Text("正在查看快照 $progress", Modifier.padding(top = 16.dp))
                 }
                 list.isEmpty() -> Text(
@@ -89,8 +90,10 @@ fun RestoreScreen(model: AppModel, client: WebDavClient, key: RestoreList, onBac
                 )
                 else -> LazyColumn(Modifier.fillMaxSize()) {
                     item { Text("「${key.title}」中删除、改名或移走的项目", Modifier.padding(16.dp)) }
-                    items(list, key = { it.entry.name }) { item ->
+                    itemsIndexed(list, key = { _, it -> it.entry.name }) { index, item ->
                         ListItem(
+                            modifier = Modifier.groupItem(index, list.size),
+                            colors = groupColors(),
                             headlineContent = { Text(item.entry.name) },
                             supportingContent = {
                                 val size = item.entry.size?.takeIf { !item.entry.isDirectory }

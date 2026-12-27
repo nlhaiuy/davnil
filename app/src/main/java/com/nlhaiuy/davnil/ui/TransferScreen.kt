@@ -15,9 +15,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -82,16 +82,20 @@ fun TransferScreen(onOpenOffline: () -> Unit) {
             LazyColumn(Modifier.fillMaxSize()) {
                 val (done, active) = items.asReversed().partition { it.status == Status.DONE }
                 if (active.isNotEmpty()) item(key = "active") { Header("进行中（${active.size}）") }
-                items(active, key = { it.id }) { TransferRow(it, transfers) }
+                itemsIndexed(active, key = { _, it -> it.id }) { index, it ->
+                    TransferRow(it, transfers, Modifier.groupItem(index, active.size))
+                }
                 if (done.isNotEmpty()) item(key = "done") { Header("已完成（${done.size}）") }
-                items(done, key = { it.id }) { TransferRow(it, transfers) }
+                itemsIndexed(done, key = { _, it -> it.id }) { index, it ->
+                    TransferRow(it, transfers, Modifier.groupItem(index, done.size))
+                }
             }
         }
     }
 }
 
 @Composable
-private fun TransferRow(item: Transfer, transfers: Transfers) {
+private fun TransferRow(item: Transfer, transfers: Transfers, shape: Modifier) {
     val context = LocalContext.current
     fun size(bytes: Long) = Formatter.formatShortFileSize(context, bytes)
     val direction = if (item.upload) "上传" else "下载"
@@ -120,7 +124,8 @@ private fun TransferRow(item: Transfer, transfers: Transfers) {
         Status.FAILED -> "${direction}失败：${item.error.orEmpty()}"
     }
     ListItem(
-        modifier = Modifier.clickable(enabled = openable) { openFile(context, item) },
+        modifier = shape.clickable(enabled = openable) { openFile(context, item) },
+        colors = groupColors(),
         headlineContent = { Text(item.name) },
         supportingContent = {
             androidx.compose.foundation.layout.Column {
@@ -129,7 +134,7 @@ private fun TransferRow(item: Transfer, transfers: Transfers) {
                     color = if (item.status == Status.FAILED) MaterialTheme.colorScheme.error else Color.Unspecified,
                 )
                 if (item.status == Status.RUNNING && item.total > 0) {
-                    LinearProgressIndicator(
+                    LinearWavyProgressIndicator(
                         progress = { item.done.toFloat() / item.total },
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -151,7 +156,7 @@ private fun TransferRow(item: Transfer, transfers: Transfers) {
 private fun Header(title: String) {
     Text(
         title, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall,
-        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+        modifier = Modifier.padding(start = 28.dp, top = 16.dp, bottom = 8.dp),
     )
 }
 

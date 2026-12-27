@@ -1,5 +1,6 @@
 package com.nlhaiuy.davnil.ui
 
+import androidx.compose.material3.MaterialExpressiveTheme
 import com.nlhaiuy.davnil.transfer.Transfers
 import com.nlhaiuy.davnil.transfer.Status
 import androidx.compose.material3.BadgedBox
@@ -27,8 +28,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
@@ -122,7 +123,9 @@ fun DavnilApp() {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    val colors = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    val dynamic = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    // 页面用浅一档的灰底，列表卡片浮在上面
+    val colors = dynamic.copy(background = dynamic.surfaceContainer, surface = dynamic.surfaceContainer)
     val view = LocalView.current
     SideEffect {
         val window = (view.context as Activity).window
@@ -135,7 +138,7 @@ fun DavnilApp() {
         val window = (view.context as Activity).window
         WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !dark
     }
-    MaterialTheme(colorScheme = colors) {
+    MaterialExpressiveTheme(colorScheme = colors) {
         Surface {
             val client by model.client.collectAsStateWithLifecycle()
             val current = client
@@ -285,9 +288,9 @@ private fun Navigation(model: AppModel, client: WebDavClient) {
             if (backStack.lastOrNull() != NowPlaying) backStack.add(NowPlaying)
         }
     }
-    if (showTabs) NavigationBar {
+    if (showTabs) ShortNavigationBar {
         for ((tab, label, icon) in tabs) {
-            NavigationBarItem(
+            ShortNavigationBarItem(
                 selected = if (tab == null) top is Browse else top == tab,
                 onClick = { selectTab(tab) },
                 icon = {

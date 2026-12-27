@@ -1,5 +1,7 @@
 package com.nlhaiuy.davnil.ui
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
 import android.app.KeyguardManager
@@ -91,161 +93,174 @@ fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> U
     Scaffold(topBar = { TopAppBar(title = { Text("设置") }) }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
             Section("账户")
-            ListItem(
-                headlineContent = { Text(client.account.user) },
-                supportingContent = { Text(client.account.url) },
-                trailingContent = { TextButton({ confirmLogout = true }) { Text("退出登录") } },
-            )
-            if (client.isInfiniCloud) CapacityItem(client)
-            if (client.isInfiniCloud) ListItem(
-                headlineContent = { Text("网页版账户") },
-                supportingContent = { Text("免费账户两年不登录网页版会被删除") },
-                modifier = Modifier.clickable { openMyPage(context) },
-            )
+            Group {
+                ListItem(
+                    headlineContent = { Text(client.account.user) },
+                    supportingContent = { Text(client.account.url) },
+                    trailingContent = { TextButton({ confirmLogout = true }) { Text("退出登录") } },
+                )
+                if (client.isInfiniCloud) CapacityItem(client)
+                if (client.isInfiniCloud) ListItem(
+                    headlineContent = { Text("网页版账户") },
+                    supportingContent = { Text("免费账户两年不登录网页版会被删除") },
+                    modifier = Modifier.clickable { openMyPage(context) },
+                )
+            }
             Section("外观与浏览")
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (mode in ThemeMode.entries) {
-                    FilterChip(theme == mode, { model.setTheme(mode) }, { Text(mode.label) })
+            Group {
+                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (mode in ThemeMode.entries) {
+                        FilterChip(theme == mode, { model.setTheme(mode) }, { Text(mode.label) })
+                    }
                 }
+                ListItem(
+                    headlineContent = { Text("移动网络下加载缩略图") },
+                    trailingContent = { Switch(metered, null) },
+                    modifier = Modifier.toggleable(metered, role = Role.Switch) {
+                        metered = it
+                        model.meteredThumbnails = it
+                    },
+                )
             }
-            ListItem(
-                headlineContent = { Text("移动网络下加载缩略图") },
-                trailingContent = { Switch(metered, null) },
-                modifier = Modifier.toggleable(metered, role = Role.Switch) {
-                    metered = it
-                    model.meteredThumbnails = it
-                },
-            )
             Section("播放")
-            var videoWarning by remember { mutableStateOf(model.meteredVideoWarning) }
-            ListItem(
-                headlineContent = { Text("用流量播放视频前提醒") },
-                trailingContent = { Switch(videoWarning, null) },
-                modifier = Modifier.toggleable(videoWarning, role = Role.Switch) {
-                    videoWarning = it
-                    model.meteredVideoWarning = it
-                },
-            )
-            Stepper("字幕字号", "${(scale * 100).roundToInt()}%") { step ->
-                style.scale += step * 0.1f
-                scale = style.scale
+            Group {
+                var videoWarning by remember { mutableStateOf(model.meteredVideoWarning) }
+                ListItem(
+                    headlineContent = { Text("用流量播放视频前提醒") },
+                    trailingContent = { Switch(videoWarning, null) },
+                    modifier = Modifier.toggleable(videoWarning, role = Role.Switch) {
+                        videoWarning = it
+                        model.meteredVideoWarning = it
+                    },
+                )
+                Stepper("字幕字号", "${(scale * 100).roundToInt()}%") { step ->
+                    style.scale += step * 0.1f
+                    scale = style.scale
+                }
+                Stepper("字幕高度", if (position == 100) "最底部" else "上移 ${100 - position}%") { step ->
+                    style.position -= step * 5
+                    position = style.position
+                }
+                ListItem(
+                    headlineContent = { Text("歌曲缓存") },
+                    supportingContent = {
+                        Text(if (audioSize < 0) "计算中…" else "已用 ${Formatter.formatShortFileSize(context, audioSize)}")
+                    },
+                    trailingContent = {
+                        TextButton({
+                            scope.launch {
+                                audioSize = withContext(Dispatchers.IO) {
+                                    AudioCache.clear(context)
+                                    AudioCache.size(context)
+                                }
+                            }
+                        }, enabled = audioSize > 0) { Text("清除") }
+                    },
+                )
+                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (limit in AudioCache.LIMITS) {
+                        FilterChip(audioLimit == limit, {
+                            AudioCache.setLimitMb(context, limit)
+                            audioLimit = limit
+                        }, { Text(if (limit < 1024) "$limit MB" else "${limit / 1024} GB") })
+                    }
+                }
+                Text(
+                    "缓存上限在应用下次启动后生效", style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
             }
-            Stepper("字幕高度", if (position == 100) "最底部" else "上移 ${100 - position}%") { step ->
-                style.position -= step * 5
-                position = style.position
+            Section("传输与存储")
+            Group {
+                ListItem(
+                    headlineContent = { Text("仅在 Wi-Fi 下上传下载") },
+                    trailingContent = { Switch(wifiOnly, null) },
+                    modifier = Modifier.toggleable(wifiOnly, role = Role.Switch) {
+                        wifiOnly = it
+                        transfers.wifiOnly = it
+                    },
+                )
+                ListItem(
+                    headlineContent = { Text("离线文件") },
+                    modifier = Modifier.clickable(onClick = onOpenOffline),
+                    supportingContent = {
+                        Text(if (offlineSize < 0) "计算中…" else "已用 ${Formatter.formatShortFileSize(context, offlineSize)}")
+                    },
+                    trailingContent = {
+                        TextButton({ confirmClear = true }, enabled = offlineSize > 0) { Text("全部移除") }
+                    },
+                )
+                ListItem(
+                    headlineContent = { Text("缓存") },
+                    supportingContent = { Text(if (cache < 0) "计算中…" else Formatter.formatShortFileSize(context, cache)) },
+                    trailingContent = {
+                        TextButton({
+                            cache = -1
+                            scope.launch {
+                                model.clearCache()
+                                cache = model.cacheSize()
+                            }
+                        }, enabled = cache > 0) { Text("清除") }
+                    },
+                )
             }
-            ListItem(
-                headlineContent = { Text("歌曲缓存") },
-                supportingContent = {
-                    Text(if (audioSize < 0) "计算中…" else "已用 ${Formatter.formatShortFileSize(context, audioSize)}")
-                },
-                trailingContent = {
-                    TextButton({
+            Section("安全与后台")
+            Group {
+                ListItem(
+                    headlineContent = { Text("应用锁") },
+                    supportingContent = {
+                        Text(if (secure) "离开超过 30 秒后需要指纹或锁屏密码" else "请先在系统里设置锁屏密码")
+                    },
+                    trailingContent = { Switch(appLock, null, enabled = secure) },
+                    modifier = Modifier.toggleable(appLock, enabled = secure, role = Role.Switch) {
+                        appLock = it
+                        model.appLock = it
+                    },
+                )
+                ListItem(
+                    headlineContent = { Text("后台运行") },
+                    supportingContent = { Text("息屏后音乐或传输中断时，在这里允许后台运行并关闭电池限制") },
+                    modifier = Modifier.clickable {
+                        context.startActivity(
+                            Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", context.packageName, null),
+                            )
+                        )
+                    },
+                )
+            }
+            Section("关于与排错")
+            Group {
+                ListItem(
+                    headlineContent = { Text("检查更新") },
+                    supportingContent = { Text(updateStatus) },
+                    modifier = Modifier.clickable {
+                        updateStatus = "检查中…"
                         scope.launch {
-                            audioSize = withContext(Dispatchers.IO) {
-                                AudioCache.clear(context)
-                                AudioCache.size(context)
+                            try {
+                                update = Updater.check(context)
+                                updateStatus = if (update == null) "已是最新版本" else "有新版本"
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                updateStatus = describe(e)
                             }
                         }
-                    }, enabled = audioSize > 0) { Text("清除") }
-                },
-            )
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (limit in AudioCache.LIMITS) {
-                    FilterChip(audioLimit == limit, {
-                        AudioCache.setLimitMb(context, limit)
-                        audioLimit = limit
-                    }, { Text(if (limit < 1024) "$limit MB" else "${limit / 1024} GB") })
-                }
+                    },
+                )
+                ListItem(
+                    headlineContent = { Text("服务器检测") },
+                    supportingContent = { Text("只读，查看服务器支持哪些功能") },
+                    modifier = Modifier.clickable { checking = true },
+                )
+                ListItem(
+                    headlineContent = { Text("错误日志") },
+                    supportingContent = { Text("闪退或出错后，在这里复制内容") },
+                    modifier = Modifier.clickable { log = Diagnostics.read() },
+                )
             }
-            Text(
-                "缓存上限在应用下次启动后生效", style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = 16.dp),
-            )
-            Section("传输与存储")
-            ListItem(
-                headlineContent = { Text("仅在 Wi-Fi 下上传下载") },
-                trailingContent = { Switch(wifiOnly, null) },
-                modifier = Modifier.toggleable(wifiOnly, role = Role.Switch) {
-                    wifiOnly = it
-                    transfers.wifiOnly = it
-                },
-            )
-            ListItem(
-                headlineContent = { Text("离线文件") },
-                modifier = Modifier.clickable(onClick = onOpenOffline),
-                supportingContent = {
-                    Text(if (offlineSize < 0) "计算中…" else "已用 ${Formatter.formatShortFileSize(context, offlineSize)}")
-                },
-                trailingContent = {
-                    TextButton({ confirmClear = true }, enabled = offlineSize > 0) { Text("全部移除") }
-                },
-            )
-            ListItem(
-                headlineContent = { Text("缓存") },
-                supportingContent = { Text(if (cache < 0) "计算中…" else Formatter.formatShortFileSize(context, cache)) },
-                trailingContent = {
-                    TextButton({
-                        cache = -1
-                        scope.launch {
-                            model.clearCache()
-                            cache = model.cacheSize()
-                        }
-                    }, enabled = cache > 0) { Text("清除") }
-                },
-            )
-            Section("安全与后台")
-            ListItem(
-                headlineContent = { Text("应用锁") },
-                supportingContent = {
-                    Text(if (secure) "离开超过 30 秒后需要指纹或锁屏密码" else "请先在系统里设置锁屏密码")
-                },
-                trailingContent = { Switch(appLock, null, enabled = secure) },
-                modifier = Modifier.toggleable(appLock, enabled = secure, role = Role.Switch) {
-                    appLock = it
-                    model.appLock = it
-                },
-            )
-            ListItem(
-                headlineContent = { Text("后台运行") },
-                supportingContent = { Text("息屏后音乐或传输中断时，在这里允许后台运行并关闭电池限制") },
-                modifier = Modifier.clickable {
-                    context.startActivity(
-                        Intent(
-                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.fromParts("package", context.packageName, null),
-                        )
-                    )
-                },
-            )
-            Section("关于与排错")
-            ListItem(
-                headlineContent = { Text("检查更新") },
-                supportingContent = { Text(updateStatus) },
-                modifier = Modifier.clickable {
-                    updateStatus = "检查中…"
-                    scope.launch {
-                        try {
-                            update = Updater.check(context)
-                            updateStatus = if (update == null) "已是最新版本" else "有新版本"
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            updateStatus = describe(e)
-                        }
-                    }
-                },
-            )
-            ListItem(
-                headlineContent = { Text("服务器检测") },
-                supportingContent = { Text("只读，查看服务器支持哪些功能") },
-                modifier = Modifier.clickable { checking = true },
-            )
-            ListItem(
-                headlineContent = { Text("错误日志") },
-                supportingContent = { Text("闪退或出错后，在这里复制内容") },
-                modifier = Modifier.clickable { log = Diagnostics.read() },
-            )
+            Spacer(Modifier.height(16.dp))
         }
     }
 
@@ -301,7 +316,7 @@ fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> U
 private fun Section(title: String) {
     Text(
         title, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall,
-        modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp),
+        modifier = Modifier.padding(start = 28.dp, top = 20.dp, bottom = 8.dp),
     )
 }
 

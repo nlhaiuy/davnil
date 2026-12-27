@@ -1,5 +1,8 @@
 package com.nlhaiuy.davnil.ui
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -405,7 +408,8 @@ private fun FolderPicker(
             items(folders.orEmpty().filter { it.url !in selectedUrls }, key = { it.url }) { folder ->
                 ListItem(
                     headlineContent = { Text(folder.name) },
-                    leadingContent = { Icon(painterResource(R.drawable.ic_folder), null) },
+                    leadingContent = { TypeBadge(R.drawable.ic_folder, Modifier.size(40.dp)) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable { path = path + folder.url },
                 )
             }
