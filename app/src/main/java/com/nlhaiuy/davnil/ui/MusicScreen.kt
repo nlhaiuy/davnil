@@ -53,6 +53,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -253,23 +254,27 @@ fun MusicScreen(model: AppModel, client: WebDavClient, onBack: () -> Unit) {
             state.artist?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             state.error?.let { Text("播放失败：$it", color = MaterialTheme.colorScheme.error) }
             val duration = state.duration.coerceAtLeast(1)
-            Slider(
-                value = dragging ?: position.coerceAtMost(duration).toFloat(),
-                onValueChange = { dragging = it },
-                onValueChangeFinished = {
-                    dragging?.let { music.player.seekTo(it.toLong()) }
-                    dragging = null
-                },
-                valueRange = 0f..duration.toFloat(),
-                // 播放时进度条起波浪，暂停时变直
-                track = { slider ->
-                    LinearWavyProgressIndicator(
-                        progress = { (slider.value / duration).coerceIn(0f, 1f) },
-                        modifier = Modifier.fillMaxWidth(),
-                        amplitude = { if (state.playing) 1f else 0f },
-                    )
-                },
-            )
+            // 波浪进度条垫在下面，上面的滑块只留手柄；播放时起波浪，暂停时变直
+            val shownPosition = dragging ?: position.coerceAtMost(duration).toFloat()
+            Box(contentAlignment = Alignment.Center) {
+                LinearWavyProgressIndicator(
+                    progress = { (shownPosition / duration).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                    amplitude = { if (state.playing) 1f else 0f },
+                )
+                Slider(
+                    value = shownPosition,
+                    onValueChange = { dragging = it },
+                    onValueChangeFinished = {
+                        dragging?.let { music.player.seekTo(it.toLong()) }
+                        dragging = null
+                    },
+                    valueRange = 0f..duration.toFloat(),
+                    colors = SliderDefaults.colors(
+                        activeTrackColor = Color.Transparent, inactiveTrackColor = Color.Transparent,
+                    ),
+                )
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(clock((dragging?.toLong() ?: position) / 1000.0))
                 Text(clock(state.duration / 1000.0))
