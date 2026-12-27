@@ -54,6 +54,8 @@ class TransferService : JobService() {
     private val reserved = mutableMapOf<String, String>()
     private val reportedAt = ConcurrentHashMap<String, Long>()
 
+    private var succeeded = 0
+    private var failures = 0
     private val transfers get() = Transfers.get(this)
     private val notifications get() = getSystemService(NotificationManager::class.java)
 
@@ -63,6 +65,8 @@ class TransferService : JobService() {
         )
         setNotification(params, NOTIFICATION, notification("准备传输", 0, -1), JOB_END_NOTIFICATION_POLICY_REMOVE)
         transfers.serviceRunning = true
+        succeeded = 0
+        failures = 0
         transfers.cancelRunning = { id ->
             running[id]?.cancel()
             calls[id]?.cancel()
@@ -83,10 +87,34 @@ class TransferService : JobService() {
                 }
             }
             finish()
+            summarize()
             jobFinished(params, false)
         }
         return true
     }
+
+    /** 队列跑完后留一条结果通知。 */
+    private fun summarize() {
+        if (succeeded == 0 && failures == 0) return
+        val text = listOfNotNull(
+            "$succeeded 个完成".takeIf { succeeded > 0 },
+            "$failures 个失败，可在传输页重试".takeIf { failures > 0 },
+        ).joinToString("，")
+        notifications.notify(
+            SUMMARY,
+            Notification.Builder(this, CHANNEL)
+                .setSmallIcon(R.drawable.ic_file)
+                .setContentTitle(if (failures > 0) "传输结束" else "传输完成")
+                .setContentText(text)
+                .setAutoCancel(true)
+                .setContentIntent(open())
+                .build(),
+        )
+    }
+
+    private fun open() = PendingIntent.getActivity(
+        this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+    )
 
     /** 小文件可以同时传几个，大文件单独传。 */
     private fun nextItem(): Transfer? {
@@ -139,6 +167,7 @@ class TransferService : JobService() {
             val item = transfers.find(id) ?: return
             if (item.upload) upload(client, http, item) else download(client, http, item)
             transfers.change(id) { it.copy(status = Status.DONE, done = it.total.coerceAtLeast(it.done)) }
+            succeeded++
             if (item.upload) {
                 transfers.deleteStagedCopy(item)
                 transfers.uploadFinished()
@@ -149,6 +178,7 @@ class TransferService : JobService() {
             // 取消引起的网络异常不算失败
             coroutineContext.ensureActive()
             Diagnostics.record("传输", "${e.javaClass.simpleName}: ${e.message}")
+            failures++
             transfers.change(id) { it.copy(status = Status.FAILED, error = describe(e)) }
         }
     }
@@ -311,16 +341,13 @@ class TransferService : JobService() {
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setProgress(1000, if (total > 0) (done * 1000 / total).toInt() else 0, total <= 0)
-            .setContentIntent(
-                PendingIntent.getActivity(
-                    this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
-                )
-            )
+            .setContentIntent(open())
             .build()
 
     private companion object {
         const val CHANNEL = "transfer"
         const val NOTIFICATION = 100
+        const val SUMMARY = 101
         const val PARALLEL = 3
         const val SMALL = 20L * 1024 * 1024
     }

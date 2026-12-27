@@ -395,7 +395,7 @@ fun NewMenu(actions: FileActions, onRestore: (() -> Unit)? = null) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SelectionTopBar(count: Int, onSelectAll: () -> Unit, onClose: () -> Unit) {
+fun SelectionTopBar(count: Int, onSelectAll: () -> Unit, onClose: () -> Unit, more: @Composable () -> Unit = {}) {
     TopAppBar(
         title = { Text("已选 $count 项") },
         navigationIcon = {
@@ -403,6 +403,7 @@ fun SelectionTopBar(count: Int, onSelectAll: () -> Unit, onClose: () -> Unit) {
         },
         actions = {
             IconButton(onSelectAll) { Icon(painterResource(R.drawable.ic_select_all), "全选") }
+            more()
         },
     )
 }

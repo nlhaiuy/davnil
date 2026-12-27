@@ -256,6 +256,14 @@ fun BrowserScreen(
                 count = selected.size,
                 onSelectAll = { selection = shown.orEmpty().map { it.url }.toSet() },
                 onClose = { selection = emptySet() },
+                // 网格视图没有单项菜单，选中一项时放在这里
+                more = {
+                    selected.singleOrNull()?.let { entry ->
+                        EntryMenu(entry, actions, favorites.any { it.url == entry.url }) {
+                            toggleFavorite(entry.url, entry.name)
+                        }
+                    }
+                },
             ) else TopAppBar(
                 title = {
                     val text = query
@@ -417,6 +425,7 @@ fun BrowserScreen(
                             client, entry, loader, allowNetwork,
                             offline = offline,
                             selected = entry.url in selection,
+                            location = if (deep != null) folderWithin(key.directory, entry.url) else null,
                             playing = music?.state?.url == entry.url,
                             progress = progress,
                             watched = watched,
@@ -450,6 +459,13 @@ fun BrowserScreen(
             confirmButton = { TextButton({ job.cancel() }) { Text("取消") } },
         )
     }
+}
+
+/** 搜索结果相对当前文件夹的位置；就在当前文件夹时为 null。 */
+private fun folderWithin(directory: String, url: String): String? {
+    val base = directory.toHttpUrl().pathSegments.count { it.isNotEmpty() }
+    val parts = url.toHttpUrl().pathSegments.filter { it.isNotEmpty() }.drop(base).dropLast(1)
+    return parts.takeIf { it.isNotEmpty() }?.joinToString("/")
 }
 
 /** 从根目录到当前目录的各级，点任意一级跳回。 */
@@ -525,12 +541,14 @@ private fun EntryRow(
     progress: Float?,
     watched: Boolean,
     offline: Boolean,
+    location: String?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     trailing: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     val details = listOfNotNull(
+        location,
         entry.size?.takeIf { !entry.isDirectory }?.let { Formatter.formatShortFileSize(context, it) },
         entry.modifiedDay,
         "已看".takeIf { watched },

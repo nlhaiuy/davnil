@@ -67,6 +67,7 @@ fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> U
     var metered by remember { mutableStateOf(model.meteredThumbnails) }
     var cache by remember { mutableLongStateOf(-1L) }
     var confirmLogout by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { cache = model.cacheSize() }
     var update by remember { mutableStateOf<Update?>(null) }
     var updateStatus by remember { mutableStateOf("当前版本 ${Updater.installedVersion(context)}") }
@@ -114,6 +115,7 @@ fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> U
                     })
                 },
             )
+            Section("播放")
             var videoWarning by remember { mutableStateOf(model.meteredVideoWarning) }
             ListItem(
                 headlineContent = { Text("用流量播放视频前提醒") },
@@ -124,28 +126,6 @@ fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> U
                     })
                 },
             )
-            ListItem(
-                headlineContent = { Text("仅在 Wi-Fi 下上传下载") },
-                trailingContent = {
-                    Switch(wifiOnly, {
-                        wifiOnly = it
-                        transfers.wifiOnly = it
-                    })
-                },
-            )
-            ListItem(
-                headlineContent = { Text("应用锁") },
-                supportingContent = {
-                    Text(if (secure) "离开超过 30 秒后需要指纹或锁屏密码" else "请先在系统里设置锁屏密码")
-                },
-                trailingContent = {
-                    Switch(appLock, {
-                        appLock = it
-                        model.appLock = it
-                    }, enabled = secure)
-                },
-            )
-            Section("字幕")
             Stepper("字幕字号", "${(scale * 100).roundToInt()}%") { step ->
                 style.scale += step * 0.1f
                 scale = style.scale
@@ -154,47 +134,6 @@ fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> U
                 style.position -= step * 5
                 position = style.position
             }
-            Section("存储与运行")
-            ListItem(
-                headlineContent = { Text("缓存") },
-                supportingContent = { Text(if (cache < 0) "计算中…" else Formatter.formatShortFileSize(context, cache)) },
-                trailingContent = {
-                    TextButton({
-                        cache = -1
-                        scope.launch {
-                            model.clearCache()
-                            cache = model.cacheSize()
-                        }
-                    }, enabled = cache > 0) { Text("清除") }
-                },
-            )
-            ListItem(
-                headlineContent = { Text("检查更新") },
-                supportingContent = { Text(updateStatus) },
-                modifier = Modifier.clickable {
-                    updateStatus = "检查中…"
-                    scope.launch {
-                        try {
-                            update = Updater.check(context)
-                            updateStatus = if (update == null) "已是最新版本" else "有新版本"
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            updateStatus = describe(e)
-                        }
-                    }
-                },
-            )
-            ListItem(
-                headlineContent = { Text("服务器检测") },
-                supportingContent = { Text("只读，查看服务器支持哪些功能") },
-                modifier = Modifier.clickable { checking = true },
-            )
-            ListItem(
-                headlineContent = { Text("错误日志") },
-                supportingContent = { Text("闪退或出错后，在这里复制内容") },
-                modifier = Modifier.clickable { log = Diagnostics.read() },
-            )
             ListItem(
                 headlineContent = { Text("歌曲缓存") },
                 supportingContent = {
@@ -223,6 +162,16 @@ fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> U
                 "缓存上限在应用下次启动后生效", style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
+            Section("传输与存储")
+            ListItem(
+                headlineContent = { Text("仅在 Wi-Fi 下上传下载") },
+                trailingContent = {
+                    Switch(wifiOnly, {
+                        wifiOnly = it
+                        transfers.wifiOnly = it
+                    })
+                },
+            )
             ListItem(
                 headlineContent = { Text("离线文件") },
                 modifier = Modifier.clickable(onClick = onOpenOffline),
@@ -230,12 +179,33 @@ fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> U
                     Text(if (offlineSize < 0) "计算中…" else "已用 ${Formatter.formatShortFileSize(context, offlineSize)}")
                 },
                 trailingContent = {
+                    TextButton({ confirmClear = true }, enabled = offlineSize > 0) { Text("全部移除") }
+                },
+            )
+            ListItem(
+                headlineContent = { Text("缓存") },
+                supportingContent = { Text(if (cache < 0) "计算中…" else Formatter.formatShortFileSize(context, cache)) },
+                trailingContent = {
                     TextButton({
+                        cache = -1
                         scope.launch {
-                            withContext(Dispatchers.IO) { Offline.clear(context) }
-                            offlineSize = 0
+                            model.clearCache()
+                            cache = model.cacheSize()
                         }
-                    }, enabled = offlineSize > 0) { Text("全部移除") }
+                    }, enabled = cache > 0) { Text("清除") }
+                },
+            )
+            Section("安全与后台")
+            ListItem(
+                headlineContent = { Text("应用锁") },
+                supportingContent = {
+                    Text(if (secure) "离开超过 30 秒后需要指纹或锁屏密码" else "请先在系统里设置锁屏密码")
+                },
+                trailingContent = {
+                    Switch(appLock, {
+                        appLock = it
+                        model.appLock = it
+                    }, enabled = secure)
                 },
             )
             ListItem(
@@ -249,6 +219,34 @@ fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> U
                         )
                     )
                 },
+            )
+            Section("关于与排错")
+            ListItem(
+                headlineContent = { Text("检查更新") },
+                supportingContent = { Text(updateStatus) },
+                modifier = Modifier.clickable {
+                    updateStatus = "检查中…"
+                    scope.launch {
+                        try {
+                            update = Updater.check(context)
+                            updateStatus = if (update == null) "已是最新版本" else "有新版本"
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            updateStatus = describe(e)
+                        }
+                    }
+                },
+            )
+            ListItem(
+                headlineContent = { Text("服务器检测") },
+                supportingContent = { Text("只读，查看服务器支持哪些功能") },
+                modifier = Modifier.clickable { checking = true },
+            )
+            ListItem(
+                headlineContent = { Text("错误日志") },
+                supportingContent = { Text("闪退或出错后，在这里复制内容") },
+                modifier = Modifier.clickable { log = Diagnostics.read() },
             )
         }
     }
@@ -276,10 +274,26 @@ fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> U
         )
     }
 
+    if (confirmClear) AlertDialog(
+        onDismissRequest = { confirmClear = false },
+        title = { Text("移除全部离线文件？") },
+        text = { Text("只删除本机副本，云盘里的文件不受影响。") },
+        confirmButton = {
+            TextButton({
+                confirmClear = false
+                scope.launch {
+                    withContext(Dispatchers.IO) { Offline.clear(context) }
+                    offlineSize = 0
+                }
+            }) { Text("移除") }
+        },
+        dismissButton = { TextButton({ confirmClear = false }) { Text("取消") } },
+    )
+
     if (confirmLogout) AlertDialog(
         onDismissRequest = { confirmLogout = false },
         title = { Text("退出登录？") },
-        text = { Text("传输队列、播放进度和图片缓存会一起清除。") },
+        text = { Text("本机的离线文件、收藏、传输队列、播放进度、缓存和 API key 会一起清除。云盘里的文件不受影响。") },
         confirmButton = { TextButton(model::logout) { Text("退出") } },
         dismissButton = { TextButton({ confirmLogout = false }) { Text("取消") } },
     )
