@@ -98,12 +98,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private var leftAt = 0L
 
     fun onLeave() {
-        leftAt = SystemClock.elapsedRealtime()
+        // 进画中画后再退到后台时，保留最早离开的时间
+        if (leftAt == 0L) leftAt = SystemClock.elapsedRealtime()
     }
 
     /** 离开超过 30 秒再回来需要解锁。 */
     fun onReturn() {
         if (appLock && leftAt > 0 && SystemClock.elapsedRealtime() - leftAt > 30_000) _locked.value = true
+        leftAt = 0
     }
 
     fun unlock() {

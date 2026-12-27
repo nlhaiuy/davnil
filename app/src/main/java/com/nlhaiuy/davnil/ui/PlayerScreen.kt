@@ -89,6 +89,8 @@ import com.nlhaiuy.davnil.data.DavEntry
 import com.nlhaiuy.davnil.data.WebDavClient
 import com.nlhaiuy.davnil.data.isVideo
 import com.nlhaiuy.davnil.data.sortedFor
+import com.nlhaiuy.davnil.player.Fill
+import androidx.activity.ComponentActivity
 import com.nlhaiuy.davnil.player.MpvPlayer
 import com.nlhaiuy.davnil.player.PlaybackState
 import com.nlhaiuy.davnil.player.StreamProxy
@@ -196,6 +198,19 @@ private fun PlayerContent(
         // 还没跳到上次位置时保存会把进度清掉
         if (!s.loaded) return
         model.savePosition(key.url, s.position, s.duration)
+    }
+
+    val pip = rememberPip(
+        activity as ComponentActivity, model,
+        playing = state.loaded && !state.paused && !state.ended,
+        paused = state.paused, aspect = state.aspect, onToggle = player::togglePause,
+    )
+    // 从小窗回来后系统栏会重新出现
+    LaunchedEffect(pip.active) {
+        if (!pip.active) {
+            WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+                .hide(WindowInsetsCompat.Type.systemBars())
+        }
     }
 
     val source = local?.path ?: proxy.url
@@ -390,6 +405,8 @@ private fun PlayerContent(
             factory = { SurfaceView(it).apply { holder.addCallback(player) } },
             modifier = Modifier.fillMaxSize(),
         )
+        // 小窗里只显示画面
+        if (pip.active) return@Box
         if (locked) {
             Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { lockHint = true } })
         } else PlayerGestures(
@@ -488,7 +505,7 @@ private fun PlayerContent(
                     }
                     Row {
                         if (videos.size > 1) tool(R.drawable.ic_queue, "选集") { panel = Panel.EPISODES }
-                        tool(R.drawable.ic_speed, "倍速") { panel = Panel.SPEED }
+                        tool(R.drawable.ic_speed, "倍速与画面") { panel = Panel.SPEED }
                         if (state.tracks.count { it.type == "audio" } > 1) {
                             tool(R.drawable.ic_audio, "音轨") { panel = Panel.AUDIO }
                         }
@@ -496,6 +513,7 @@ private fun PlayerContent(
                             player.refreshTracks()
                             panel = Panel.SUBTITLE
                         }
+                        tool(R.drawable.ic_pip, "画中画") { controls = false; pip.enter() }
                         tool(R.drawable.ic_rotate, "旋转画面") {
                             portrait = !(portrait ?: ((state.aspect ?: 2.0) < 1.0))
                         }
@@ -660,6 +678,11 @@ private fun BoxScope.PlayerPanel(
                 title("倍速")
                 for (speed in listOf(0.5, 0.75, 1.0, 1.25, 1.5, 2.0)) {
                     option("${speed}x", state.speed == speed) { player.setSpeed(speed); preferences.speed = speed.toFloat(); onClose() }
+                }
+                title("画面")
+                val fill = preferences.fill
+                for (mode in Fill.entries) {
+                    option(mode.label, fill == mode) { preferences.fill = mode; player.setFill(mode); onClose() }
                 }
             }
             Panel.AUDIO -> {

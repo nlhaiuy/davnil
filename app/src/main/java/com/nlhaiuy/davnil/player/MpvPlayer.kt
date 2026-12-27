@@ -26,6 +26,8 @@ data class PlaybackState(
     val aspect: Double? = null,
 )
 
+enum class Fill(val label: String) { FIT("适应屏幕"), CROP("裁切铺满"), STRETCH("拉伸铺满") }
+
 /** libmpv 的薄封装。除回调外，所有方法都在主线程调用。 */
 class MpvPlayer(val context: Context) : SurfaceHolder.Callback, MPVLib.EventObserver {
     val fontsDir: File
@@ -144,6 +146,13 @@ class MpvPlayer(val context: Context) : SurfaceHolder.Callback, MPVLib.EventObse
 
     fun setSpeed(speed: Double) {
         if (!released) mpv.setPropertyDouble("speed", speed)
+    }
+
+    /** 画面填充方式。 */
+    fun setFill(mode: Fill) {
+        if (released) return
+        mpv.setPropertyString("keepaspect", if (mode == Fill.STRETCH) "no" else "yes")
+        mpv.setPropertyDouble("panscan", if (mode == Fill.CROP) 1.0 else 0.0)
     }
 
     fun selectTrack(type: String, id: Int?) {
