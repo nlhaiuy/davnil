@@ -63,7 +63,7 @@ fun typeColors(icon: Int): Pair<Color, Color> {
     val colors = MaterialTheme.colorScheme
     return when (icon) {
         R.drawable.ic_folder -> colors.primaryContainer to colors.onPrimaryContainer
-        R.drawable.ic_video, R.drawable.ic_eye -> colors.tertiaryContainer to colors.onTertiaryContainer
+        R.drawable.ic_video, R.drawable.ic_image -> colors.tertiaryContainer to colors.onTertiaryContainer
         R.drawable.ic_music -> colors.secondaryContainer to colors.onSecondaryContainer
         else -> colors.surfaceContainerHighest to colors.onSurfaceVariant
     }

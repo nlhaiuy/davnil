@@ -167,7 +167,7 @@ fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> U
                 }
                 Text(
                     "缓存上限在应用下次启动后生效", style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = 16.dp),
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
                 )
             }
             Section("传输与存储")

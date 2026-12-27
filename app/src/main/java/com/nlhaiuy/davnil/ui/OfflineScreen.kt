@@ -117,6 +117,7 @@ fun OfflineScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
                                 when {
                                     entry.isVideo -> R.drawable.ic_video
                                     entry.isAudio -> R.drawable.ic_music
+                                    entry.isImage -> R.drawable.ic_image
                                     else -> R.drawable.ic_file
                                 },
                             )

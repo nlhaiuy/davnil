@@ -288,7 +288,7 @@ fun ArchiveScreen(client: WebDavClient, key: ArchiveFile, onBack: () -> Unit) {
                             leadingContent = {
                                 val icon = when {
                                     item.isDirectory -> R.drawable.ic_folder
-                                    item.isPicture -> R.drawable.ic_eye
+                                    item.isPicture -> R.drawable.ic_image
                                     else -> R.drawable.ic_file
                                 }
                                 TypeBadge(icon)
