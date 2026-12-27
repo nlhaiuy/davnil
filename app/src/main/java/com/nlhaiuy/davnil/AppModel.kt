@@ -77,6 +77,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         get() = settings.getBoolean("meteredThumbnails", true)
         set(value) = settings.edit().putBoolean("meteredThumbnails", value).apply()
 
+    var meteredVideoWarning: Boolean
+        get() = settings.getBoolean("meteredVideoWarning", true)
+        set(value) = settings.edit().putBoolean("meteredVideoWarning", value).apply()
+
     private val _theme = MutableStateFlow(ThemeMode.entries.getOrElse(settings.getInt("theme", 0)) { ThemeMode.SYSTEM })
     val theme = _theme.asStateFlow()
 

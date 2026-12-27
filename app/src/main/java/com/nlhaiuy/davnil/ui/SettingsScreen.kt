@@ -114,6 +114,16 @@ fun SettingsScreen(model: AppModel, client: WebDavClient) {
                     })
                 },
             )
+            var videoWarning by remember { mutableStateOf(model.meteredVideoWarning) }
+            ListItem(
+                headlineContent = { Text("用流量播放视频前提醒") },
+                trailingContent = {
+                    Switch(videoWarning, {
+                        videoWarning = it
+                        model.meteredVideoWarning = it
+                    })
+                },
+            )
             ListItem(
                 headlineContent = { Text("仅在 Wi-Fi 下上传下载") },
                 trailingContent = {

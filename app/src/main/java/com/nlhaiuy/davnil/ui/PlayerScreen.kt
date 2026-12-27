@@ -4,6 +4,17 @@ import com.nlhaiuy.davnil.data.Offline
 import com.nlhaiuy.davnil.player.FolderPreferences
 import com.nlhaiuy.davnil.data.Place
 import android.app.Activity
+import android.net.ConnectivityManager
+import android.net.Network
+import android.text.format.Formatter
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.material3.AlertDialog
+import androidx.compose.runtime.rememberCoroutineScope
+import com.nlhaiuy.davnil.player.isSubtitle
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -124,11 +135,18 @@ private fun PlayerContent(
     var lockHint by remember { mutableStateOf(false) }
     // 上次看到的位置；大于 0 时提示可从头播放
     var resumedFrom by remember { mutableStateOf(model.position(key.url)) }
-    val next = remember {
-        val videos = model.cached(key.directory).orEmpty().sortedFor(model.sortBy).filter { it.isVideo }
-        val index = videos.indexOfFirst { it.url == key.url }
-        if (index >= 0) videos.getOrNull(index + 1) else null
-    }
+    var siblings by remember { mutableStateOf(model.cached(key.directory).orEmpty()) }
+    val videos = remember(siblings) { siblings.sortedFor(model.sortBy).filter { it.isVideo } }
+    val index = videos.indexOfFirst { it.url == key.url }
+    val previous = if (index > 0) videos[index - 1] else null
+    val next = if (index >= 0) videos.getOrNull(index + 1) else null
+    val local = remember { Offline.file(context, key.url) }
+    // 网络断流时 mpv 会当作播放结束
+    val interrupted = local == null && state.loaded && state.ended && state.duration > 0 &&
+        state.duration - state.position > maxOf(15.0, state.duration * 0.02)
+    val problem = state.error ?: if (interrupted) "连接中断" else null
+    // 等待用户确认是否用流量播放
+    var meteredAsk by remember { mutableStateOf<Pair<Long?, CompletableDeferred<Unit>>?>(null) }
     var countdown by remember { mutableStateOf<Int?>(null) }
     val preferences = remember { FolderPreferences(context, key.directory) }
     var applied by remember { mutableStateOf(false) }
@@ -136,7 +154,7 @@ private fun PlayerContent(
         // 等轨道列表就绪后应用一次
         if (!applied && state.loaded && state.tracks.isNotEmpty()) {
             applied = true
-            preferences.apply(player, state.tracks)
+            preferences.apply(player, state.tracks, keepSubtitle = preferences.subtitleFile(key.url) != null)
         }
     }
 
@@ -145,7 +163,7 @@ private fun PlayerContent(
     }
     LaunchedEffect(state.ended) {
         countdown = null
-        if (!state.ended || !state.loaded || next == null) return@LaunchedEffect
+        if (!state.ended || !state.loaded || interrupted || next == null) return@LaunchedEffect
         countdown = 5
         while (true) {
             delay(1_000)
@@ -178,6 +196,39 @@ private fun PlayerContent(
         // 还没跳到上次位置时保存会把进度清掉
         if (!s.loaded) return
         model.savePosition(key.url, s.position, s.duration)
+    }
+
+    val source = local?.path ?: proxy.url
+    fun retry() {
+        save()
+        val s = player.state.value
+        val from = if (s.loaded && s.position > 0) s.position else model.position(key.url)
+        applied = false
+        resumedFrom = 0.0
+        player.reload(source, from)
+    }
+
+    var network by remember { mutableStateOf(0) }
+    var retriedFor by remember { mutableStateOf(0) }
+    DisposableEffect(Unit) {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        // 注册时会立刻回调当前网络，不算变化
+        var skip = manager.activeNetwork != null
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(available: Network) {
+                if (skip) skip = false else activity.runOnUiThread { network++ }
+            }
+        }
+        manager.registerDefaultNetworkCallback(callback)
+        onDispose { manager.unregisterNetworkCallback(callback) }
+    }
+    // 换了网络后出错的，自动重试一次
+    LaunchedEffect(network, problem != null) {
+        if (problem != null && network != retriedFor) {
+            delay(1_000)
+            retriedFor = network
+            retry()
+        }
     }
 
     DisposableEffect(Unit) {
@@ -249,28 +300,36 @@ private fun PlayerContent(
             notice = "${label}加载失败：${describe(e)}"
             null
         }
-        val siblings = attempt("字幕列表") { model.cached(key.directory) ?: model.refresh(client, key.directory) }
-        if (siblings != null) {
-            val video = siblings.firstOrNull { it.url == key.url }
+        val listed = attempt("字幕列表") { model.cached(key.directory) ?: model.refresh(client, key.directory) }
+        var size: Long? = null
+        if (listed != null) {
+            siblings = listed
+            val video = listed.firstOrNull { it.url == key.url }
                 ?: DavEntry(key.title, key.url, false, null, null)
+            size = video.size
             // 离线观看时字体拿不到，字幕仍要能用
-            attempt("字体") { downloadFonts(model, client, siblings, player.fontsDir) }
+            attempt("字体") { downloadFonts(model, client, listed, player.fontsDir) }
             val folder = File(context.cacheDir, "subtitles").apply {
                 deleteRecursively()
                 mkdirs()
             }
-            subtitles = matchSubtitles(video, siblings).mapIndexedNotNull { index, entry ->
-                attempt("字幕") {
-                    val file = File(folder, "$index.${entry.name.substringAfterLast('.')}")
-                    file.writeBytes(
-                        toUtf8(Offline.file(context, entry.url)?.readBytes() ?: client.bytes(entry.url, MAX_SUBTITLE))
-                    )
-                    file to entry.name
-                }
+            // 手动挑过的排在最前，加载后默认选中
+            val chosen = preferences.subtitleFile(key.url)?.let { url -> listed.firstOrNull { it.url == url } }
+            val wanted = listOfNotNull(chosen) + matchSubtitles(video, listed).filter { it.url != chosen?.url }
+            subtitles = wanted.mapIndexedNotNull { number, entry ->
+                attempt("字幕") { fetchSubtitle(context, client, entry, File(folder, "$number")) to entry.name }
             }
         }
-        val local = Offline.file(context, key.url)
-        player.load(local?.path ?: proxy.url, model.position(key.url), subtitles)
+        if (local == null && !meteredAccepted && model.meteredVideoWarning &&
+            context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
+        ) {
+            val answer = CompletableDeferred<Unit>()
+            meteredAsk = size to answer
+            answer.await()
+            meteredAsk = null
+            meteredAccepted = true
+        }
+        player.load(source, model.position(key.url), subtitles)
     }
 
     // 定期记录进度，应用被系统清理时不至于丢失
@@ -300,6 +359,28 @@ private fun PlayerContent(
         }
     }
 
+    val scope = rememberCoroutineScope()
+    meteredAsk?.let { (size, answer) ->
+        AlertDialog(
+            onDismissRequest = onBack,
+            title = { Text("正在使用移动流量") },
+            text = {
+                val detail = size?.let { "这个视频 ${Formatter.formatShortFileSize(context, it)}。" }.orEmpty()
+                Text("${detail}继续播放吗？")
+            },
+            confirmButton = { TextButton({ answer.complete(Unit) }) { Text("播放") } },
+            dismissButton = {
+                Row {
+                    TextButton({
+                        model.meteredVideoWarning = false
+                        answer.complete(Unit)
+                    }) { Text("不再提示") }
+                    TextButton(onBack) { Text("返回") }
+                }
+            },
+        )
+    }
+
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
             factory = { SurfaceView(it).apply { holder.addCallback(player) } },
@@ -314,14 +395,24 @@ private fun PlayerContent(
             onHud = { hud = it },
         )
 
-        if (!state.loaded && state.error == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
+        if (!state.loaded && state.error == null && meteredAsk == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
         hud?.let { HudOverlay(it) }
-        (state.error ?: notice)?.let {
+        notice?.let {
             Text(
                 it, color = Color.White,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 72.dp)
                     .background(Color(0xB3000000)).padding(12.dp),
             )
+        }
+        if (problem != null && !locked) {
+            Column(
+                Modifier.align(Alignment.Center).background(Color(0xCC000000), RoundedCornerShape(16.dp))
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(problem, color = Color.White)
+                TextButton(::retry) { Text("重试") }
+            }
         }
 
         if (locked && lockHint) {
@@ -367,35 +458,72 @@ private fun PlayerContent(
                     },
                     valueRange = 0f..state.duration.toFloat().coerceAtLeast(1f),
                 )
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    IconButton({ player.togglePause(); interaction++ }) {
-                        val icon = if (state.paused || state.ended) R.drawable.ic_play else R.drawable.ic_pause
-                        Icon(painterResource(icon), "播放或暂停", tint = Color.White)
-                    }
-                    val shown = if (dragging) target.toDouble() else state.position
-                    Text("${clock(shown)} / ${clock(state.duration)}", color = Color.White)
-                    Box(Modifier.weight(1f))
+                // 竖屏放不下时工具按钮换到下一行
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     @Composable
-                    fun tool(icon: Int, label: String, open: () -> Unit) {
-                        IconButton({ open(); interaction++ }) {
-                            Icon(painterResource(icon), label, tint = Color.White)
+                    fun tool(icon: Int, label: String, enabled: Boolean = true, run: () -> Unit) {
+                        IconButton({ run(); interaction++ }, enabled = enabled) {
+                            Icon(
+                                painterResource(icon), label,
+                                tint = if (enabled) Color.White else Color.Gray,
+                            )
                         }
                     }
-                    tool(R.drawable.ic_speed, "倍速") { panel = Panel.SPEED }
-                    if (state.tracks.count { it.type == "audio" } > 1) {
-                        tool(R.drawable.ic_audio, "音轨") { panel = Panel.AUDIO }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (videos.size > 1) tool(R.drawable.ic_previous, "上一集", previous != null) {
+                            previous?.let(onNext)
+                        }
+                        val icon = if (state.paused || state.ended) R.drawable.ic_play else R.drawable.ic_pause
+                        tool(icon, "播放或暂停") { player.togglePause() }
+                        if (videos.size > 1) tool(R.drawable.ic_next, "下一集", next != null) { next?.let(onNext) }
+                        val shown = if (dragging) target.toDouble() else state.position
+                        Text(
+                            "${clock(shown)} / ${clock(state.duration)}", color = Color.White,
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
                     }
-                    tool(R.drawable.ic_subtitles, "字幕") {
-                        player.refreshTracks()
-                        panel = Panel.SUBTITLE
-                    }
-                    tool(R.drawable.ic_rotate, "旋转画面") {
-                        portrait = !(portrait ?: ((state.aspect ?: 2.0) < 1.0))
+                    Row {
+                        if (videos.size > 1) tool(R.drawable.ic_queue, "选集") { panel = Panel.EPISODES }
+                        tool(R.drawable.ic_speed, "倍速") { panel = Panel.SPEED }
+                        if (state.tracks.count { it.type == "audio" } > 1) {
+                            tool(R.drawable.ic_audio, "音轨") { panel = Panel.AUDIO }
+                        }
+                        tool(R.drawable.ic_subtitles, "字幕") {
+                            player.refreshTracks()
+                            panel = Panel.SUBTITLE
+                        }
+                        tool(R.drawable.ic_rotate, "旋转画面") {
+                            portrait = !(portrait ?: ((state.aspect ?: 2.0) < 1.0))
+                        }
                     }
                 }
             }
         }
-        panel?.let { PlayerPanel(it, state, player, preferences) { panel = null } }
+        panel?.let { current ->
+            PlayerPanel(
+                current, state, player, preferences,
+                videoUrl = key.url,
+                videos = videos,
+                subtitleFiles = siblings.filter { it.isSubtitle },
+                onOpen = { panel = it },
+                onEpisode = { panel = null; if (it.url != key.url) onNext(it) },
+                onSubtitleFile = { entry ->
+                    panel = null
+                    scope.launch {
+                        try {
+                            val folder = File(context.cacheDir, "subtitles").apply { mkdirs() }
+                            val name = "picked-${System.currentTimeMillis()}"
+                            player.addSubtitle(fetchSubtitle(context, client, entry, File(folder, name)), entry.name)
+                            preferences.setSubtitleFile(key.url, entry.url)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            notice = "字幕加载失败：${describe(e)}"
+                        }
+                    }
+                },
+            ) { panel = null }
+        }
 
         val left = countdown
         if (left != null && next != null && !locked) {
@@ -424,7 +552,16 @@ private fun PlayerContent(
     }
 }
 
-private enum class Panel { SPEED, AUDIO, SUBTITLE }
+private enum class Panel { SPEED, AUDIO, SUBTITLE, SUBTITLE_FILES, EPISODES }
+
+/** 本次运行中已经同意用流量播放。 */
+private var meteredAccepted = false
+
+/** 取字幕文件（优先离线副本），转成 UTF-8 写到 base 加原扩展名。 */
+private suspend fun fetchSubtitle(context: Context, client: WebDavClient, entry: DavEntry, base: File): File {
+    val data = Offline.file(context, entry.url)?.readBytes() ?: client.bytes(entry.url, MAX_SUBTITLE)
+    return File(base.path + "." + entry.name.substringAfterLast('.')).apply { writeBytes(toUtf8(data)) }
+}
 
 /** 手势反馈。align 为 -1、0、1 表示左、中、右。 */
 private data class Hud(val icon: Int, val text: String, val fraction: Float? = null, val align: Int = 0)
@@ -456,6 +593,12 @@ private fun BoxScope.PlayerPanel(
     state: PlaybackState,
     player: MpvPlayer,
     preferences: FolderPreferences,
+    videoUrl: String,
+    videos: List<DavEntry>,
+    subtitleFiles: List<DavEntry>,
+    onOpen: (Panel) -> Unit,
+    onEpisode: (DavEntry) -> Unit,
+    onSubtitleFile: (DavEntry) -> Unit,
     onClose: () -> Unit,
 ) {
     BackHandler(onBack = onClose)
@@ -474,11 +617,11 @@ private fun BoxScope.PlayerPanel(
         fun title(text: String) =
             Text(text, color = Color.Gray, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         @Composable
-        fun option(text: String, selected: Boolean, onClick: () -> Unit) {
+        fun option(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
             Text(
                 (if (selected) "✓  " else "      ") + text,
                 color = Color.White,
-                modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
+                modifier = modifier.fillMaxWidth().clickable(onClick = onClick)
                     .padding(horizontal = 20.dp, vertical = 12.dp),
             )
         }
@@ -492,6 +635,23 @@ private fun BoxScope.PlayerPanel(
             }
         }
         when (panel) {
+            Panel.SUBTITLE_FILES -> {
+                title("选择字幕文件")
+                val picked = preferences.subtitleFile(videoUrl)
+                for (file in subtitleFiles) option(file.name, file.url == picked) { onSubtitleFile(file) }
+            }
+            Panel.EPISODES -> {
+                title("选集")
+                // 打开时滚到正在播放的一集
+                val current = remember { BringIntoViewRequester() }
+                LaunchedEffect(Unit) { current.bringIntoView() }
+                for (video in videos) {
+                    val playing = video.url == videoUrl
+                    option(video.name, playing, if (playing) Modifier.bringIntoViewRequester(current) else Modifier) {
+                        onEpisode(video)
+                    }
+                }
+            }
             Panel.SPEED -> {
                 title("倍速")
                 for (speed in listOf(0.5, 0.75, 1.0, 1.25, 1.5, 2.0)) {
@@ -515,16 +675,27 @@ private fun BoxScope.PlayerPanel(
                 var position by remember { mutableIntStateOf(style.position) }
                 var delayed by remember { mutableStateOf(player.subtitleDelay()) }
                 title("字幕")
+                // 改选了别的字幕，就忘掉手动挑的文件
+                fun forgetFile(label: String?) {
+                    val picked = preferences.subtitleFile(videoUrl) ?: return
+                    val name = subtitleFiles.firstOrNull { it.url == picked }?.name
+                    if (label == null || name == null || !label.startsWith(name)) {
+                        preferences.setSubtitleFile(videoUrl, null)
+                    }
+                }
                 option("关闭", tracks.none { it.selected }) {
+                    forgetFile(null)
                     player.selectTrack("sub", null)
                     preferences.setTrack("sub", null)
                 }
                 for (track in tracks) {
                     option(track.label, track.selected) {
+                        forgetFile(track.label)
                         player.selectTrack("sub", track.id)
                         preferences.setTrack("sub", track.id)
                     }
                 }
+                if (subtitleFiles.isNotEmpty()) option("从文件夹选择…", false) { onOpen(Panel.SUBTITLE_FILES) }
                 title("调整")
                 stepper("字号", "${(scale * 100).roundToInt()}%") {
                     player.adjustSubtitleStyle(scale = it * 0.1f)

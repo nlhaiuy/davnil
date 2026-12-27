@@ -15,10 +15,18 @@ class FolderPreferences(context: Context, private val folder: String) {
 
     fun setTrack(type: String, id: Int?) = prefs.edit().putInt("$type:$folder", id ?: 0).apply()
 
+    /** 手动为某个视频挑的字幕文件地址。 */
+    fun subtitleFile(video: String): String? = prefs.getString("subfile:$video", null)
+
+    fun setSubtitleFile(video: String, subtitle: String?) =
+        prefs.edit().putString("subfile:$video", subtitle).apply()
+
     /** 文件加载后应用一次。 */
-    fun apply(player: MpvPlayer, tracks: List<Track>) {
+    fun apply(player: MpvPlayer, tracks: List<Track>, keepSubtitle: Boolean = false) {
         if (speed != 1f) player.setSpeed(speed.toDouble())
         for (type in listOf("audio", "sub")) {
+            // 手动挑过字幕文件时不按文件夹的记录覆盖
+            if (type == "sub" && keepSubtitle) continue
             val id = track(type) ?: continue
             if (id == 0 && type == "sub") player.selectTrack(type, null)
             else if (tracks.any { it.type == type && it.id == id }) player.selectTrack(type, id)

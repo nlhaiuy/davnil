@@ -104,6 +104,22 @@ class MpvPlayer(val context: Context) : SurfaceHolder.Callback, MPVLib.EventObse
         if (surfaceReady) mpv.command(arrayOf("loadfile", url)) else pendingUrl = url
     }
 
+    /** 出错或断流后重新打开同一个文件，字幕和倍速保留。 */
+    fun reload(url: String, resumeAt: Double) {
+        if (released) return
+        _state.value = PlaybackState(speed = _state.value.speed)
+        load(url, resumeAt, subtitles)
+        mpv.setPropertyBoolean("pause", false)
+    }
+
+    /** 播放中追加一个字幕并立即使用。 */
+    fun addSubtitle(file: File, title: String) {
+        if (released || !_state.value.loaded) return
+        subtitles = subtitles + (file to title)
+        mpv.command(arrayOf("sub-add", file.path, "select", title))
+        refreshTracks()
+    }
+
     fun setPaused(paused: Boolean) {
         if (!released) mpv.setPropertyBoolean("pause", paused)
     }
