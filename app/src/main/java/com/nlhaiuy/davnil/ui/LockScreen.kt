@@ -4,8 +4,7 @@ import android.app.Activity
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
 import android.os.CancellationSignal
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.gestures.detectTapGestures
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,12 +15,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 
 /** 盖在界面上的解锁页，验证通过前拦截触摸和返回。 */
 @Composable
@@ -48,14 +51,24 @@ fun LockScreen(onUnlocked: () -> Unit) {
         authenticate()
         onDispose { cancel[0].cancel() }
     }
-    BackHandler { activity.moveTaskToBack(true) }
-    Surface(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }) {
-        Column(
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text("davnil 已锁定", style = MaterialTheme.typography.titleLarge)
-            Button({ authenticate() }, Modifier.padding(top = 24.dp)) { Text("解锁") }
+    // 弹窗和底部面板是独立窗口，锁定页也要用窗口，才能盖在它们上面
+    Dialog(
+        // 返回键退到桌面
+        onDismissRequest = { activity.moveTaskToBack(true) },
+        properties = DialogProperties(
+            dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
+        ),
+    ) {
+        val window = (LocalView.current.parent as DialogWindowProvider).window
+        SideEffect { window.setLayout(MATCH_PARENT, MATCH_PARENT) }
+        Surface(Modifier.fillMaxSize()) {
+            Column(
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("davnil 已锁定", style = MaterialTheme.typography.titleLarge)
+                Button({ authenticate() }, Modifier.padding(top = 24.dp)) { Text("解锁") }
+            }
         }
     }
 }
