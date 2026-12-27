@@ -1,5 +1,8 @@
 package com.nlhaiuy.davnil.ui
 
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.runtime.produceState
 import com.nlhaiuy.davnil.data.Offline
 import com.nlhaiuy.davnil.data.VideoThumbnails
@@ -180,7 +183,7 @@ fun BrowserScreen(
     var grid by remember { mutableStateOf(model.gridView) }
     var metered by remember { mutableStateOf(model.meteredThumbnails) }
     var sort by remember { mutableStateOf(model.sortBy) }
-    var sortMenu by remember { mutableStateOf(false) }
+    var viewMenu by remember { mutableStateOf(false) }
     // null 表示未在搜索
     var query by rememberSaveable { mutableStateOf<String?>(null) }
     // 子文件夹搜索的结果；改动关键词后失效
@@ -270,9 +273,18 @@ fun BrowserScreen(
                     if (text == null) {
                         Text(key.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     } else {
+                        val focus = remember { FocusRequester() }
+                        // 从打开的文件返回时已有关键词，不再弹键盘
+                        LaunchedEffect(Unit) { if (text.isEmpty()) focus.requestFocus() }
                         TextField(
-                            text, { query = it }, Modifier.fillMaxWidth(),
+                            text, { query = it }, Modifier.fillMaxWidth().focusRequester(focus),
                             placeholder = { Text("搜索当前文件夹") }, singleLine = true,
+                            trailingIcon = {
+                                if (text.isNotEmpty()) IconButton({
+                                    query = ""
+                                    focus.requestFocus()
+                                }) { Icon(painterResource(R.drawable.ic_close), "清除") }
+                            },
                         )
                     }
                 },
@@ -286,45 +298,60 @@ fun BrowserScreen(
                 actions = {
                     if (query == null) {
                         IconButton({ query = "" }) { Icon(painterResource(R.drawable.ic_search), "搜索") }
-                        Box {
-                            IconButton({ sortMenu = true }) { Icon(painterResource(R.drawable.ic_sort), "排序") }
-                            DropdownMenu(sortMenu, { sortMenu = false }) {
-                                for (option in SortBy.entries) {
-                                    DropdownMenuItem(
-                                        text = { Text((if (sort == option) "✓ " else "") + option.label) },
-                                        onClick = {
-                                            sort = option
-                                            model.sortBy = option
-                                            sortMenu = false
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                        IconButton({
-                            grid = !grid
-                            model.gridView = grid
-                        }) {
-                            Icon(
-                                painterResource(if (grid) R.drawable.ic_list else R.drawable.ic_grid),
-                                if (grid) "列表" else "网格",
-                            )
-                        }
-                        if (canGoBack) {
-                            val starred = favorites.any { it.url == key.directory }
-                            IconButton({ toggleFavorite(key.directory, key.title) }) {
-                                Icon(
-                                    painterResource(if (starred) R.drawable.ic_star else R.drawable.ic_star_outline),
-                                    if (starred) "取消收藏" else "收藏此文件夹",
-                                )
-                            }
-                        }
                         NewMenu(
                             actions,
                             onRestore = if (client.isInfiniCloud) {
                                 { onOpen(RestoreList(key.directory, key.title)) }
                             } else null,
                         )
+                        Box {
+                            IconButton({ viewMenu = true }) { Icon(painterResource(R.drawable.ic_more), "视图和排序") }
+                            DropdownMenu(viewMenu, { viewMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text(if (grid) "列表视图" else "网格视图") },
+                                    leadingIcon = {
+                                        Icon(painterResource(if (grid) R.drawable.ic_list else R.drawable.ic_grid), null)
+                                    },
+                                    onClick = {
+                                        grid = !grid
+                                        model.gridView = grid
+                                        viewMenu = false
+                                    },
+                                )
+                                if (canGoBack) {
+                                    val starred = favorites.any { it.url == key.directory }
+                                    DropdownMenuItem(
+                                        text = { Text(if (starred) "取消收藏" else "收藏此文件夹") },
+                                        leadingIcon = {
+                                            Icon(
+                                                painterResource(
+                                                    if (starred) R.drawable.ic_star else R.drawable.ic_star_outline
+                                                ),
+                                                null,
+                                            )
+                                        },
+                                        onClick = {
+                                            toggleFavorite(key.directory, key.title)
+                                            viewMenu = false
+                                        },
+                                    )
+                                }
+                                HorizontalDivider()
+                                for (option in SortBy.entries) {
+                                    DropdownMenuItem(
+                                        text = { Text(option.label) },
+                                        leadingIcon = {
+                                            if (sort == option) Icon(painterResource(R.drawable.ic_check), "当前排序")
+                                        },
+                                        onClick = {
+                                            sort = option
+                                            model.sortBy = option
+                                            viewMenu = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
                     }
                 },
             )
@@ -394,6 +421,16 @@ fun BrowserScreen(
                         ) {
                             Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp))) {
                                 Thumbnail(client, entry, loader, allowNetwork, Modifier.fillMaxSize())
+                                if (entry.url in selection) Box(
+                                    Modifier.fillMaxSize()
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        painterResource(R.drawable.ic_check), "已选", Modifier.size(40.dp),
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                    )
+                                }
                                 Row(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
                                     if (watched) Badge(R.drawable.ic_eye, "已看")
                                     if (offline) Badge(R.drawable.ic_download, "已离线")
@@ -407,6 +444,8 @@ fun BrowserScreen(
                                 entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 textAlign = TextAlign.Center,
                                 style = MaterialTheme.typography.bodySmall,
+                                color = if (music?.state?.url == entry.url) MaterialTheme.colorScheme.primary
+                                else Color.Unspecified,
                             )
                         }
                     }

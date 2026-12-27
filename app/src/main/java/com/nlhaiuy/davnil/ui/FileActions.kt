@@ -1,5 +1,12 @@
 package com.nlhaiuy.davnil.ui
 
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import com.nlhaiuy.davnil.data.Offline
 import com.nlhaiuy.davnil.data.isVideo
 import com.nlhaiuy.davnil.data.isAudio
@@ -180,7 +187,9 @@ fun rememberFileActions(
         FileDialog.NewFolder -> NameDialog("新建文件夹", "", { dialog = null }) { name ->
             perform("新建", listOf(name)) { client.createFolder(directory, it) }
         }
-        is FileDialog.Rename -> NameDialog("重命名", current.entry.name, { dialog = null }) { name ->
+        is FileDialog.Rename -> NameDialog(
+            "重命名", current.entry.name, { dialog = null }, keepExtension = !current.entry.isDirectory,
+        ) { name ->
             perform("重命名", listOf(current.entry)) {
                 if (name != it.name) {
                     client.move(it, directory, name)
@@ -308,12 +317,32 @@ fun rememberFileActions(
 }
 
 @Composable
-private fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
-    var name by remember { mutableStateOf(initial) }
+private fun NameDialog(
+    title: String,
+    initial: String,
+    onDismiss: () -> Unit,
+    keepExtension: Boolean = false,
+    onConfirm: (String) -> Unit,
+) {
+    // 重命名文件时默认只选中扩展名前面的部分，直接输入就能换名
+    var value by remember {
+        val dot = initial.lastIndexOf('.')
+        val end = if (keepExtension && dot > 0) dot else initial.length
+        mutableStateOf(TextFieldValue(initial, TextRange(0, end)))
+    }
+    val name = value.text
+    val focus = remember { FocusRequester() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = { OutlinedTextField(name, { name = it }, label = { Text("名称") }, singleLine = true) },
+        text = {
+            LaunchedEffect(Unit) { focus.requestFocus() }
+            OutlinedTextField(
+                value, { value = it }, Modifier.focusRequester(focus), label = { Text("名称") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (isValidName(name)) onConfirm(name) }),
+            )
+        },
         confirmButton = { TextButton({ onConfirm(name) }, enabled = isValidName(name)) { Text("确定") } },
         dismissButton = { TextButton(onDismiss) { Text("取消") } },
     )
