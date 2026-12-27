@@ -79,15 +79,17 @@ class Transfers private constructor(private val context: Context) {
         }
     )
 
-    fun saveOffline(entries: List<DavEntry>) = add(
-        entries.filter { entry ->
+    fun saveOffline(entries: List<DavEntry>) {
+        val urls = entries.mapTo(HashSet()) { it.url }
+        _items.update { list -> list.filterNot { it.offline && it.status == Status.FAILED && it.remote in urls } }
+        add(entries.filter { entry ->
             !entry.isDirectory && Offline.file(context, entry.url, entry.size) == null &&
                 // 已经在队列里的不重复添加
                 _items.value.none { it.offline && it.remote == entry.url && it.status != Status.DONE }
         }.distinctBy { it.url }.map {
             Transfer(upload = false, name = it.name, remote = it.url, total = it.size ?: -1, offline = true)
-        }
-    )
+        })
+    }
 
     /** 删除为分享上传复制的临时文件。 */
     internal fun deleteStagedCopy(item: Transfer) {

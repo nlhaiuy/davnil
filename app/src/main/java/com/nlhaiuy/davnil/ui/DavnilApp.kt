@@ -180,12 +180,13 @@ private fun Navigation(model: AppModel, client: WebDavClient) {
     var selecting by remember { mutableStateOf(false) }
     // 全屏页面不显示底部栏
     val top = backStack.lastOrNull()
-    val showTabs = !selecting && (top is Browse || top == TransferList || top == SettingsPage)
+    val showTabs = !selecting &&
+        (top is Browse || top == TransferList || top == SettingsPage || top == OfflineFiles)
     val showMini = showTabs && music != null && music.state.title != null
 
     // 标签页压在文件栈之上，切换时各层目录和滚动位置不丢
     fun selectTab(tab: NavKey?) {
-        while (backStack.lastOrNull() == TransferList || backStack.lastOrNull() == SettingsPage) {
+        while (backStack.lastOrNull().let { it == TransferList || it == SettingsPage || it == OfflineFiles }) {
             backStack.removeAt(backStack.lastIndex)
         }
         if (tab != null) backStack.add(tab)
