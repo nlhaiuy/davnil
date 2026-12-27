@@ -228,4 +228,11 @@ class CoreTest {
         assertEquals(".._a", safeFileName("../a"))
         assertEquals("歌曲.mp3", safeFileName("歌曲.mp3"))
     }
+
+    @Test
+    fun playNextFollowsCurrentInShuffleOrder() {
+        // 新加的 1、2 被随机插在别处，应挪到当前的 3 后面
+        val order = com.nlhaiuy.davnil.player.orderWithNext(listOf(2, 0, 3, 4, 1), current = 3, next = listOf(1, 2))
+        assertEquals(listOf(0, 3, 1, 2, 4), order.toList())
+    }
 }

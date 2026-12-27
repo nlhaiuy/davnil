@@ -115,6 +115,7 @@ class PlaybackService : MediaSessionService() {
                 if (player.isPlaying) queue.save(player)
             }
         }
+        keepPlayNext(player)
         addFolderCovers(player)
         resumeAfterNetworkLoss(player)
         val open = PendingIntent.getActivity(

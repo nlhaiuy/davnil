@@ -17,6 +17,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.nlhaiuy.davnil.data.DavEntry
 import com.nlhaiuy.davnil.player.PlaybackService
+import com.nlhaiuy.davnil.player.markedPlayNext
 
 data class MusicState(
     val url: String? = null,
@@ -92,7 +93,7 @@ class Music(val player: MediaController) {
 
     fun playNext(files: List<DavEntry>) {
         if (player.mediaItemCount == 0) playAll(files)
-        else player.addMediaItems(player.currentMediaItemIndex + 1, files.map(::mediaItem))
+        else player.addMediaItems(player.currentMediaItemIndex + 1, files.map { mediaItem(it).markedPlayNext() })
     }
 
     fun enqueue(files: List<DavEntry>) {
