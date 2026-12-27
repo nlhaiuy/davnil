@@ -1,5 +1,7 @@
 package com.nlhaiuy.davnil.ui
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.BoxWithConstraints
 import android.os.SystemClock
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.graphics.graphicsLayer
@@ -361,21 +363,27 @@ private fun Lyrics(lines: List<LyricLine>, position: Long, onSeek: (Long) -> Uni
     val list = rememberLazyListState()
     val current = lines.indexOfLast { it.time <= position }
     LaunchedEffect(current) {
-        if (current >= 0 && !list.isScrollInProgress) list.animateScrollToItem((current - 3).coerceAtLeast(0))
+        if (current >= 0 && !list.isScrollInProgress) list.animateScrollToItem(current)
     }
-    LazyColumn(Modifier.fillMaxSize(), state = list, horizontalAlignment = Alignment.CenterHorizontally) {
-        itemsIndexed(lines) { index, line ->
-            Text(
-                line.text,
-                modifier = Modifier.fillMaxWidth().clickable { onSeek(line.time) }.padding(vertical = 8.dp),
-                textAlign = TextAlign.Center,
-                style = if (index == current) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
-                color = if (index == current) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-            )
+    // 上下各留半屏，当前这句总在中间
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.fillMaxSize(), state = list, horizontalAlignment = Alignment.CenterHorizontally,
+            contentPadding = PaddingValues(vertical = (maxHeight / 2 - 24.dp).coerceAtLeast(0.dp)),
+        ) {
+            itemsIndexed(lines) { index, line ->
+                Text(
+                    line.text,
+                    modifier = Modifier.fillMaxWidth().clickable { onSeek(line.time) }.padding(vertical = 8.dp),
+                    textAlign = TextAlign.Center,
+                    style = if (index == current) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,
+                    color = if (index == current) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
         }
     }
 }

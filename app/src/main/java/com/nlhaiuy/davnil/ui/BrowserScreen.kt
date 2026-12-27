@@ -441,7 +441,11 @@ fun BrowserScreen(
                                 )
                             }
                             Text(
-                                entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                entry.name,
+                                // 有缩略图的照片和视频一行就够，省略中间以保留扩展名
+                                maxLines = if (entry.isImage || entry.isVideo) 1 else 2,
+                                overflow = if (entry.isImage || entry.isVideo) TextOverflow.MiddleEllipsis
+                                else TextOverflow.Ellipsis,
                                 textAlign = TextAlign.Center,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (music?.state?.url == entry.url) MaterialTheme.colorScheme.primary

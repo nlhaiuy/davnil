@@ -1,5 +1,7 @@
 package com.nlhaiuy.davnil.ui
 
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.graphics.luminance
 import android.app.Activity
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
@@ -60,7 +62,17 @@ fun LockScreen(onUnlocked: () -> Unit) {
         ),
     ) {
         val window = (LocalView.current.parent as DialogWindowProvider).window
-        SideEffect { window.setLayout(MATCH_PARENT, MATCH_PARENT) }
+        val view = LocalView.current
+        val light = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+        SideEffect {
+            window.setLayout(MATCH_PARENT, MATCH_PARENT)
+            // 连状态栏和导航栏区域一起盖住
+            window.attributes = window.attributes.apply { fitInsetsTypes = 0 }
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = light
+                isAppearanceLightNavigationBars = light
+            }
+        }
         Surface(Modifier.fillMaxSize()) {
             Column(
                 verticalArrangement = Arrangement.Center,

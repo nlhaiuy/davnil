@@ -1,5 +1,6 @@
 package com.nlhaiuy.davnil.ui
 
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
@@ -178,7 +179,9 @@ fun rememberFileActions(
             }
             busy = null
             onDone()
-            snackbar.showSnackbar(if (failed == 0) "${label}完成" else "$failed 项${label}失败：$reason")
+            // “加入队列”只是排上了，并没有传完
+            val success = if (label.startsWith("加入")) "已$label" else "${label}完成"
+            snackbar.showSnackbar(if (failed == 0) success else "$failed 项${label}失败：$reason")
         }
     }
 
@@ -382,7 +385,8 @@ private fun FolderPicker(
     var creating by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    ModalBottomSheet(onDismiss) {
+    // 直接完全展开，否则底部的“放到这里”会在屏幕外
+    ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             if (path.size > 1) IconButton({ path = path.dropLast(1) }) {
                 Icon(painterResource(R.drawable.ic_back), "返回上一级")
