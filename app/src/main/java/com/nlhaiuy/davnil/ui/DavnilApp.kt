@@ -161,9 +161,7 @@ fun DavnilApp() {
             val lifecycle = LocalLifecycleOwner.current.lifecycle
             LaunchedEffect(lifecycle) {
                 val prefs = context.getSharedPreferences("update", Context.MODE_PRIVATE)
-                val interval = context.resources.getInteger(R.integer.update_check_seconds) * 1000L
                 lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    if (System.currentTimeMillis() - prefs.getLong("checked", 0) < interval) return@repeatOnLifecycle
                     val found = try {
                         Updater.check(context)
                     } catch (e: CancellationException) {
@@ -172,7 +170,6 @@ fun DavnilApp() {
                         // 没网等情况下次回来再查
                         return@repeatOnLifecycle
                     }
-                    prefs.edit().putLong("checked", System.currentTimeMillis()).apply()
                     // 开了自动更新且 Shizuku 可用时交给后台，不弹窗
                     val silent = AutoUpdate.enabled(context) && ShizukuInstall.await() && ShizukuInstall.authorized()
                     // 点过“以后再说”的版本一天内不再弹

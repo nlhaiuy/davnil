@@ -61,13 +61,7 @@ object AutoUpdate {
     internal suspend fun run(context: Context, periodic: Boolean) {
         if (!enabled(context) || busy(context, periodic)) return
         if (!ShizukuInstall.await() || !ShizukuInstall.authorized()) return
-        // 一小时内查过、确认没有新版本就不再查
-        if (!periodic && System.currentTimeMillis() - prefs(context).getLong("latest", 0) < 3600_000L) return
-        val update = Updater.check(context)
-        if (update == null) {
-            prefs(context).edit().putLong("latest", System.currentTimeMillis()).apply()
-            return
-        }
+        val update = Updater.check(context) ?: return
         val file = Updater.download(context, update)
         // 下载期间可能开始播放了
         if (!busy(context, periodic)) ShizukuInstall.install(context, file, relaunch = visible)

@@ -2,6 +2,4 @@
 <resources>
     <string name="update_api" translatable="false">https://api.github.com/repos/nlhaiuy/davnil/releases/latest</string>
     <string name="update_downloads" translatable="false">https://github.com/nlhaiuy/davnil/</string>
-    <!-- 两次检查更新之间至少隔多久 -->
-    <integer name="update_check_seconds">3600</integer>
 </resources>
