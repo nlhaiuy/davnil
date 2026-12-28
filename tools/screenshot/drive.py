@@ -529,12 +529,6 @@ def _():
 def _():
     publish(90002)
     restart()
-    key("KEYCODE_HOME", 3)
-    # 马上回来：安装任务应当取消
-    shell(f"am start -n {PACKAGE}/.MainActivity")
-    time.sleep(10)
-    if f"versionCode=90002 " in shell(f"dumpsys package {PACKAGE}"):
-        raise RuntimeError("回到应用后不应该安装")
     key("KEYCODE_HOME", 20)
     shell(f"cmd jobscheduler run -f {PACKAGE} 3")
     wait_version(90002)

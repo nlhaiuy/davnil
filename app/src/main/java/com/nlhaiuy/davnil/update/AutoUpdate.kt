@@ -20,15 +20,9 @@ private const val SOON = 3
 
 /** 后台自动更新：退到后台时和每 12 小时检查一次，不打扰正在做的事。 */
 object AutoUpdate {
-    /** 由界面和播放服务维护，为真时不安装（安装会结束应用）。 */
+    /** 由界面和播放服务维护。安装会结束应用：播放中不装，界面开着则装完重新打开。 */
     @Volatile var visible = false
     @Volatile var playing = false
-    fun onForeground(context: Context) {
-        visible = true
-        // 回来了就取消，下载到一半的也停掉
-        context.getSystemService(JobScheduler::class.java).cancel(SOON)
-    }
-
     private fun prefs(context: Context) = context.getSharedPreferences("update", Context.MODE_PRIVATE)
 
     fun enabled(context: Context) = prefs(context).getBoolean("auto", false)
@@ -57,10 +51,10 @@ object AutoUpdate {
         visible = false
         if (!enabled(context)) return
         context.getSystemService(JobScheduler::class.java)
-            .schedule(builder(context, SOON).setMinimumLatency(10_000).build())
+            .schedule(builder(context, SOON).build())
     }
 
-    private fun busy(context: Context) = visible || playing ||
+    private fun busy(context: Context) = playing ||
         Transfers.get(context).items.value.any { it.status == Status.RUNNING || it.status == Status.QUEUED }
 
     internal suspend fun run(context: Context, periodic: Boolean) {
@@ -74,8 +68,8 @@ object AutoUpdate {
             return
         }
         val file = Updater.download(context, update)
-        // 下载期间用户可能又打开了应用
-        if (!busy(context)) ShizukuInstall.install(context, file, relaunch = false)
+        // 下载期间可能开始播放了
+        if (!busy(context)) ShizukuInstall.install(context, file, relaunch = visible)
     }
 }
 

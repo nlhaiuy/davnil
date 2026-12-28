@@ -23,7 +23,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        AutoUpdate.onForeground(this)
+        AutoUpdate.visible = true
         model.onReturn()
         // 启用应用锁时，最近任务列表不显示内容
         setRecentsScreenshotEnabled(!model.appLock)
