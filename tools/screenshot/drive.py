@@ -444,35 +444,6 @@ def _():
         raise RuntimeError("上传结果不对：" + ",".join(wrong))
 
 
-@section("app-lock")
-def _():
-    # 开应用锁，停在“移动”面板上离开 30 秒以上再回来，检查锁定页盖住面板
-    shell("locksettings set-pin 1234")
-    restart()
-    tap("设置", last=True)
-    for _ in range(4):
-        if any(n.get("text") == "应用锁" for n in nodes()):
-            break
-        shell("input swipe 500 1600 500 700 300")
-        time.sleep(1)
-    tap("应用锁")
-    tap("文件", last=True)
-    tap("更多操作", last=True)
-    tap("移动")
-    shot("26-move-sheet")
-    key("KEYCODE_HOME", 33)
-    shell(f"am start -n {PACKAGE}/.MainActivity")
-    time.sleep(4)
-    shot("27-return-prompt")
-    key("KEYCODE_BACK", 3)
-    shot("28-locked")
-
-
-@section("app-lock-cleanup")
-def _():
-    shell("locksettings clear --old 1234")
-
-
 def publish(version):
     """让测试服务器宣布有这个版本。"""
     with open(os.path.join(os.path.dirname(DATA), "update", "latest.json"), "w") as f:
@@ -546,6 +517,35 @@ def _():
     time.sleep(5)
     if PACKAGE in shell("dumpsys activity activities | grep topResumedActivity"):
         raise RuntimeError("后台更新不应该把应用弹到前台")
+
+
+@section("app-lock")
+def _():
+    # 开应用锁，停在“移动”面板上离开 30 秒以上再回来，检查锁定页盖住面板
+    shell("locksettings set-pin 1234")
+    restart()
+    tap("设置", last=True)
+    for _ in range(4):
+        if any(n.get("text") == "应用锁" for n in nodes()):
+            break
+        shell("input swipe 500 1600 500 700 300")
+        time.sleep(1)
+    tap("应用锁")
+    tap("文件", last=True)
+    tap("更多操作", last=True)
+    tap("移动")
+    shot("26-move-sheet")
+    key("KEYCODE_HOME", 33)
+    shell(f"am start -n {PACKAGE}/.MainActivity")
+    time.sleep(4)
+    shot("27-return-prompt")
+    key("KEYCODE_BACK", 3)
+    shot("28-locked")
+
+
+@section("app-lock-cleanup")
+def _():
+    shell("locksettings clear --old 1234")
 
 
 with open(f"{OUT}/result.txt", "w") as f:
