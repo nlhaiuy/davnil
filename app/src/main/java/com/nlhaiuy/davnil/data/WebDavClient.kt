@@ -117,6 +117,16 @@ class WebDavClient(val account: Account) {
         }
     }
 
+    /** 只取开头 limit 字节；第二项表示后面还有没有。 */
+    suspend fun head(url: String, limit: Int): Pair<ByteArray, Boolean> = withContext(Dispatchers.IO) {
+        http.newCall(request(url.toHttpUrl()).build()).execute().use { response ->
+            if (!response.isSuccessful) throw HttpStatusException(response.code)
+            val source = response.body.source()
+            val more = source.request(limit + 1L)
+            source.buffer.readByteArray(minOf(source.buffer.size, limit.toLong())) to more
+        }
+    }
+
     private companion object {
         const val PROPFIND_BODY = """<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:"><d:prop>

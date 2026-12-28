@@ -45,7 +45,7 @@ def find(label, timeout=20, last=False):
         if time.time() > end:
             raise RuntimeError(f"找不到「{label}」")
         # 文件可能在屏幕下方，向上滑一段再找
-        if re.search(r"\.(mp3|mp4|zip|txt|pdf|rar|7z)$", label) and scrolls < 3:
+        if re.search(r"\.(mp3|mp4|zip|txt|pdf|rar|7z|log)$", label) and scrolls < 3:
             shell("input swipe 500 1700 500 1100 300")
             scrolls += 1
         time.sleep(1)
@@ -341,6 +341,31 @@ def _():
     shot("45-encrypted-7z-text")
     if not any("充电器" in t for t in texts()):
         raise RuntimeError("加密 7z 里的文本没有打开")
+
+
+@section("archive-pdf")
+def _():
+    files_root()
+    tap("照片打包.zip")
+    time.sleep(2)
+    tap("说明书.pdf")
+    time.sleep(3)
+    shot("46-archive-pdf")
+    if "1 / 8" not in texts():
+        raise RuntimeError("压缩包里的 PDF 没有在应用内打开")
+    key("KEYCODE_BACK")
+    if "照片" not in texts():
+        raise RuntimeError("从 PDF 返回后不在压缩包里")
+
+
+@section("large-text")
+def _():
+    files_root()
+    tap("运行日志.log")
+    time.sleep(3)
+    shot("47-large-text")
+    if not any(t.startswith("第 1 行") for t in texts()):
+        raise RuntimeError("大文本没有在应用内打开")
 
 
 @section("shuffle-play-next")

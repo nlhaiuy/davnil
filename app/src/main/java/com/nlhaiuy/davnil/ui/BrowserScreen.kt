@@ -243,7 +243,7 @@ fun BrowserScreen(
             )
             entry.isArchive -> onOpen(ArchiveFile(entry.url, entry.name, entry.size ?: -1))
             entry.name.endsWith(".pdf", ignoreCase = true) -> onOpen(PdfFile(entry.url, entry.name, entry.size ?: -1))
-            entry.name.substringAfterLast('.', "").lowercase() in textExtensions && (entry.size ?: 0) <= 1024 * 1024 ->
+            entry.name.substringAfterLast('.', "").lowercase() in textExtensions ->
                 onOpen(TextFile(entry.url, entry.name))
             opening == null -> opening = scope.launch {
                 try {

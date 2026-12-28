@@ -29,7 +29,9 @@ done
 printf '1\n00:00:00,000 --> 00:02:00,000\n这是一条外挂字幕\n' > "$data/视频/旅行/第 1 集.srt"
 printf '清单\n1. 护照\n2. 充电器\n' > "$data/出行清单.txt"
 python3 "$(dirname "$0")/pdf.py" "$data/说明书.pdf"
-(cd "$data" && zip -q -r "照片打包.zip" 照片 出行清单.txt)
+(cd "$data" && zip -q -r "照片打包.zip" 照片 出行清单.txt 说明书.pdf)
+# 超过 1 MB 的文本：分段查看
+for i in $(seq 1 40000); do printf '第 %d 行 这是一条很长的日志记录\n' "$i"; done > "$data/运行日志.log"
 python3 "$(dirname "$0")/rar.py" "$data/相册.rar" "$data" "照片/IMG_20261201_0930.jpg" "照片/IMG_20261202_0930.jpg" "出行清单.txt"
 (cd "$data" && zip -q -j -P 1234 "加密.zip" "照片/IMG_20261201_0930.jpg" "出行清单.txt")
 (cd "$data" && 7z a -bso0 -bsp0 -p1234 -mhe=on "加密目录.7z" "出行清单.txt")

@@ -1,15 +1,11 @@
 package com.nlhaiuy.davnil.ui
 
 import androidx.compose.foundation.lazy.itemsIndexed
-import android.content.ActivityNotFoundException
-import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
-import android.content.Intent
 import android.os.Environment
 import android.provider.MediaStore
 import android.text.format.Formatter
-import android.webkit.MimeTypeMap
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -47,6 +43,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import android.net.ConnectivityManager
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -54,7 +56,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import com.nlhaiuy.davnil.R
 import com.nlhaiuy.davnil.data.Archive
 import com.nlhaiuy.davnil.data.ArchiveItem
@@ -85,6 +86,7 @@ import kotlin.coroutines.coroutineContext
 
 private const val MAX_VIEW = 500L * 1024 * 1024
 private const val MAX_TEXT = 1024L * 1024
+private const val MAX_THUMBNAIL = 20L * 1024 * 1024
 
 /** 一次打开的压缩包：列目录、按需取出单个文件。 */
 private class Session(private val context: Context, private val client: WebDavClient, private val key: ArchiveFile) {
@@ -157,7 +159,7 @@ private class Session(private val context: Context, private val client: WebDavCl
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ArchiveScreen(client: WebDavClient, key: ArchiveFile, onBack: () -> Unit) {
+fun ArchiveScreen(client: WebDavClient, key: ArchiveFile, meteredThumbnails: Boolean, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -172,6 +174,12 @@ fun ArchiveScreen(client: WebDavClient, key: ArchiveFile, onBack: () -> Unit) {
     // 非空时弹密码框，输对后继续原来要做的事
     var afterPassword by remember { mutableStateOf<(() -> Unit)?>(null) }
     var resume by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var pdf by remember { mutableStateOf<PdfFile?>(null) }
+    // 只给能直接定位的 zip 做缩略图；7z、RAR 可能要先解开前面所有数据
+    val thumbnails = remember {
+        key.title.substringAfterLast('.').lowercase() in setOf("zip", "cbz") &&
+            (meteredThumbnails || !context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered)
+    }
     var progress by remember { mutableStateOf("") }
     // 每个目录记住滚动位置；看图看到哪张下次打开还能找到
     val lists = remember(key) { HashMap<String, LazyListState>() }
@@ -237,22 +245,18 @@ fun ArchiveScreen(client: WebDavClient, key: ArchiveFile, onBack: () -> Unit) {
             }
             else -> work("正在解出…") {
                 val file = session.file(item)
-                val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-                val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension(item)) ?: "*/*"
-                val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, type)
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                view.clipData = ClipData.newRawUri(null, uri)
-                try {
-                    context.startActivity(view)
-                } catch (_: ActivityNotFoundException) {
+                if (extension(item) == "pdf") {
+                    pdf = PdfFile("${key.url}\n${item.path}", item.name, file.length(), file.path)
+                } else if (!openLocal(context, file)) {
                     scope.launch { snackbar.showSnackbar("没有能打开此文件的应用") }
                 }
             }
         }
     }
 
-    BackHandler(text != null || viewing != null || directory.isNotEmpty()) {
+    BackHandler(pdf != null || text != null || viewing != null || directory.isNotEmpty()) {
         when {
+            pdf != null -> pdf = null
             text != null -> text = null
             viewing != null -> viewing = null
             else -> directory = directory.substringBeforeLast('/', "")
@@ -270,6 +274,12 @@ fun ArchiveScreen(client: WebDavClient, key: ArchiveFile, onBack: () -> Unit) {
     val children = remember(items, directory) { items?.let { childrenOf(it, directory) } }
     val shownText = text
     val shownImage = viewing
+    val shownPdf = pdf
+
+    if (shownPdf != null) {
+        PdfScreen(client, shownPdf) { pdf = null }
+        return
+    }
 
     if (shownImage != null && children != null) {
         val images = children.filter { !it.isDirectory && it.isPicture }
@@ -368,7 +378,9 @@ fun ArchiveScreen(client: WebDavClient, key: ArchiveFile, onBack: () -> Unit) {
                                     item.isPicture -> R.drawable.ic_image
                                     else -> R.drawable.ic_file
                                 }
-                                TypeBadge(icon)
+                                if (thumbnails && item.isPicture && !item.encrypted && item.size in 1..MAX_THUMBNAIL) {
+                                    ArchiveThumbnail(session, item, icon)
+                                } else TypeBadge(icon)
                             },
                             trailingContent = if (item.isDirectory) null else {
                                 {
@@ -471,6 +483,24 @@ private fun PasswordDialog(onDismiss: () -> Unit, onPassword: (String) -> Unit) 
 
 private val ArchiveItem.isPicture: Boolean
     get() = DavEntry(name, "", isDirectory, size, null).isImage
+
+/** 只有滚到眼前的项才解出；滚走或离开页面时取消。 */
+@Composable
+private fun ArchiveThumbnail(session: Session, item: ArchiveItem, icon: Int) {
+    var file by remember(item.path) { mutableStateOf<File?>(null) }
+    LaunchedEffect(item.path) {
+        try {
+            file = session.file(item)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("davnil", "缩略图失败", e)
+        }
+    }
+    val loaded = file
+    if (loaded == null) TypeBadge(icon)
+    else AsyncImage(loaded, null, Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop)
+}
 
 @Composable
 private fun ArchiveImage(session: Session, item: ArchiveItem) {

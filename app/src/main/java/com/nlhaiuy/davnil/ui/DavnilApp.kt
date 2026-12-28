@@ -86,7 +86,7 @@ data class RestoreList(val directory: String, val title: String) : NavKey
 data class ArchiveFile(val url: String, val title: String, val size: Long) : NavKey
 
 @Serializable
-data class PdfFile(val url: String, val title: String, val size: Long) : NavKey
+data class PdfFile(val url: String, val title: String, val size: Long, val local: String? = null) : NavKey
 
 @Serializable
 data object OfflineFiles : NavKey
@@ -266,7 +266,7 @@ private fun Navigation(model: AppModel, client: WebDavClient) {
             entry<OfflineFiles> { OfflineScreen({ backStack.add(it) }, ::back) }
             entry<RestoreList> { key -> RestoreScreen(model, client, key, ::back) }
             entry<TextFile> { key -> TextScreen(client, key, ::back) }
-            entry<ArchiveFile> { key -> ArchiveScreen(client, key, ::back) }
+            entry<ArchiveFile> { key -> ArchiveScreen(client, key, model.meteredThumbnails, ::back) }
             entry<PdfFile> { key -> PdfScreen(client, key, ::back) }
             entry<NowPlaying> { MusicScreen(model, client, ::back) }
             entry<Photo>(metadata = zoomIn) { key -> ImageScreen(model, client, key, ::back) }

@@ -68,7 +68,7 @@ fun OfflineScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
             )
             entry.isArchive -> onOpen(ArchiveFile(item.url, item.name, item.file.length()))
             item.name.endsWith(".pdf", ignoreCase = true) -> onOpen(PdfFile(item.url, item.name, item.file.length()))
-            item.name.substringAfterLast('.', "").lowercase() in textExtensions && item.file.length() <= 1024 * 1024 ->
+            item.name.substringAfterLast('.', "").lowercase() in textExtensions ->
                 onOpen(TextFile(item.url, item.name))
             else -> {
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", item.file)

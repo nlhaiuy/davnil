@@ -63,6 +63,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
+import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import kotlin.math.roundToInt
@@ -102,7 +103,7 @@ private class Document(private val context: Context, private val client: WebDavC
 
     /** 返回页数；需要密码或密码不对时抛 SecurityException。 */
     suspend fun open(password: String?): Int = locked {
-        val local = Offline.file(context, key.url, key.size.takeIf { it >= 0 })
+        val local = key.local?.let(::File) ?: Offline.file(context, key.url, key.size.takeIf { it >= 0 })
         val descriptor = if (local != null) {
             ParcelFileDescriptor.open(local, ParcelFileDescriptor.MODE_READ_ONLY)
         } else {
@@ -219,13 +220,13 @@ fun PdfScreen(client: WebDavClient, key: PdfFile, onBack: () -> Unit) {
                 navigationIcon = { IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), "返回") } },
                 actions = {
                     IconButton({
-                        scope.launch {
-                            snackbar.showSnackbar("正在下载…")
-                        }
+                        if (key.local == null) scope.launch { snackbar.showSnackbar("正在下载…") }
                         scope.launch {
                             try {
                                 val entry = DavEntry(key.title, key.url, false, key.size.takeIf { it >= 0 }, null)
-                                if (!openExternally(context, client, entry)) snackbar.showSnackbar("没有能打开此文件的应用")
+                                val opened = key.local?.let { openLocal(context, File(it)) }
+                                    ?: openExternally(context, client, entry)
+                                if (!opened) snackbar.showSnackbar("没有能打开此文件的应用")
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {

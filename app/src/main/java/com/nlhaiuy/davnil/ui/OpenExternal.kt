@@ -23,9 +23,14 @@ suspend fun openExternally(context: Context, client: WebDavClient, entry: DavEnt
     val file = File(folder, safeFileName(entry.name))
     val local = Offline.file(context, entry.url, entry.size)
     if (local != null) local.copyTo(file) else client.saveTo(entry.url, file)
+    return openLocal(context, file)
+}
+
+/** 把应用自己目录里的文件交给其他应用打开。 */
+fun openLocal(context: Context, file: File): Boolean {
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
     val type = MimeTypeMap.getSingleton()
-        .getMimeTypeFromExtension(entry.name.substringAfterLast('.', "").lowercase()) ?: "*/*"
+        .getMimeTypeFromExtension(file.name.substringAfterLast('.', "").lowercase()) ?: "*/*"
     val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     view.clipData = ClipData.newRawUri(null, uri)
     return try {
