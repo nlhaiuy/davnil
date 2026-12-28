@@ -1,5 +1,9 @@
 package com.nlhaiuy.davnil.ui
 
+import kotlinx.coroutines.CancellationException
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
 import androidx.compose.material3.MaterialExpressiveTheme
 import com.nlhaiuy.davnil.transfer.Transfers
 import com.nlhaiuy.davnil.transfer.Status
@@ -152,20 +156,41 @@ fun DavnilApp() {
             LaunchedEffect(current == null, music) {
                 if (current == null) music?.stopAndClear()
             }
-            // 每天自动检查一次更新
+            // 启动和切回应用时检查更新
             var update by remember { mutableStateOf<Update?>(null) }
-            LaunchedEffect(Unit) {
+            val lifecycle = LocalLifecycleOwner.current.lifecycle
+            LaunchedEffect(lifecycle) {
                 val prefs = context.getSharedPreferences("update", Context.MODE_PRIVATE)
-                if (System.currentTimeMillis() - prefs.getLong("checked", 0) < 24 * 3600_000L) return@LaunchedEffect
-                runCatching { Updater.check(context) }.onSuccess {
+                val interval = context.resources.getInteger(R.integer.update_check_seconds) * 1000L
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    if (System.currentTimeMillis() - prefs.getLong("checked", 0) < interval) return@repeatOnLifecycle
+                    val found = try {
+                        Updater.check(context)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // 没网等情况下次回来再查
+                        return@repeatOnLifecycle
+                    }
+                    prefs.edit().putLong("checked", System.currentTimeMillis()).apply()
                     // 开了自动更新且 Shizuku 可用时交给后台，不弹窗
                     val silent = AutoUpdate.enabled(context) && ShizukuInstall.await() && ShizukuInstall.authorized()
-                    update = it.takeUnless { silent }
-                    prefs.edit().putLong("checked", System.currentTimeMillis()).apply()
+                    // 点过“以后再说”的版本一天内不再弹
+                    val dismissed = found?.version == prefs.getLong("dismissed", 0) &&
+                        System.currentTimeMillis() - prefs.getLong("dismissedAt", 0) < 24 * 3600_000L
+                    update = found.takeUnless { silent || dismissed }
                 }
             }
             val locked by model.locked.collectAsStateWithLifecycle()
-            if (!locked) update?.let { found -> UpdateDialog(found) { update = null } }
+            if (!locked) update?.let { found ->
+                UpdateDialog(found) {
+                    context.getSharedPreferences("update", Context.MODE_PRIVATE).edit()
+                        .putLong("dismissed", found.version)
+                        .putLong("dismissedAt", System.currentTimeMillis())
+                        .apply()
+                    update = null
+                }
+            }
             if (!locked && update == null && current?.isInfiniCloud == true) AccountReminder()
             CompositionLocalProvider(LocalMusic provides music) {
                 Box {

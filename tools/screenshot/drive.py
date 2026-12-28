@@ -471,6 +471,24 @@ def open_auto_update():
         time.sleep(1)
 
 
+@section("foreground-check")
+def _():
+    restart()
+    time.sleep(6)
+    publish(90001)
+    key("KEYCODE_HOME", 3)
+    shell(f"am start -n {PACKAGE}/.MainActivity")
+    find("发现新版本 90001")
+    shot("53-foreground-check")
+    tap("以后再说")
+    time.sleep(6)
+    key("KEYCODE_HOME", 3)
+    shell(f"am start -n {PACKAGE}/.MainActivity")
+    time.sleep(5)
+    if any("发现新版本" in t for t in texts()):
+        raise RuntimeError("点过以后再说的版本不应该马上再弹")
+
+
 @section("shizuku-start")
 def _():
     shell("am start -n moe.shizuku.privileged.api/moe.shizuku.manager.MainActivity")

@@ -63,6 +63,7 @@ cat > "$overlay/res/values/update.xml" <<'XML'
     <string name="update_api" translatable="false">https://10.0.2.2:8443/update/latest.json</string>
     <string name="update_downloads" translatable="false">https://10.0.2.2:8443/update/</string>
     <integer name="update_quiet_seconds">5</integer>
+    <integer name="update_check_seconds">5</integer>
 </resources>
 XML
 cat > "$overlay/AndroidManifest.xml" <<'XML'
