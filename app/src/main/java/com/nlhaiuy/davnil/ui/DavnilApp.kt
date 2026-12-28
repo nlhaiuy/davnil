@@ -13,6 +13,7 @@ import android.content.Context
 import com.nlhaiuy.davnil.data.Update
 import com.nlhaiuy.davnil.data.Updater
 import com.nlhaiuy.davnil.update.AutoUpdate
+import com.nlhaiuy.davnil.update.Install
 import com.nlhaiuy.davnil.update.ShizukuInstall
 import android.app.Activity
 import androidx.compose.animation.core.tween
@@ -161,7 +162,6 @@ fun DavnilApp() {
             var update by remember { mutableStateOf<Update?>(null) }
             val lifecycle = LocalLifecycleOwner.current.lifecycle
             LaunchedEffect(lifecycle) {
-                val prefs = context.getSharedPreferences("update", Context.MODE_PRIVATE)
                 lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     val found = try {
                         Updater.check(context)
@@ -171,22 +171,18 @@ fun DavnilApp() {
                         // 没网等情况下次回来再查
                         return@repeatOnLifecycle
                     }
-                    // 开了自动更新且 Shizuku 可用时交给后台，不弹窗
-                    val silent = AutoUpdate.enabled(context) && ShizukuInstall.await() && ShizukuInstall.authorized() &&
-                        !(found != null && ShizukuInstall.failed(context, found.version))
-                    // 点过“以后再说”的版本一天内不再弹
-                    val dismissed = found?.version == prefs.getLong("dismissed", 0) &&
-                        System.currentTimeMillis() - prefs.getLong("dismissedAt", 0) < 24 * 3600_000L
-                    update = found.takeUnless { silent || dismissed }
+                    ShizukuInstall.await()
+                    // 能自动装就不打扰；否则每个版本只问一次
+                    update = found?.takeUnless {
+                        (AutoUpdate.enabled(context) && Install.silent(context) && !Install.needsUser(context, it.version)) ||
+                            Install.prompted(context, it.version)
+                    }
                 }
             }
             val locked by model.locked.collectAsStateWithLifecycle()
             if (!locked) update?.let { found ->
                 UpdateDialog(found) {
-                    context.getSharedPreferences("update", Context.MODE_PRIVATE).edit()
-                        .putLong("dismissed", found.version)
-                        .putLong("dismissedAt", System.currentTimeMillis())
-                        .apply()
+                    Install.markPrompted(context, found.version)
                     update = null
                 }
             }

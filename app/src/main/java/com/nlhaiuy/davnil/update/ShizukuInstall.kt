@@ -18,8 +18,6 @@ import kotlin.coroutines.resume
 
 /** 通过 Shizuku 静默安装本应用的新版本。 */
 object ShizukuInstall {
-    private const val REQUEST = 1
-
     fun running(): Boolean = runCatching { Shizuku.pingBinder() && !Shizuku.isPreV11() }.getOrDefault(false)
 
     fun authorized(): Boolean =
@@ -42,29 +40,6 @@ object ShizukuInstall {
         }
         return running()
     }
-
-    suspend fun requestPermission(): Boolean {
-        if (authorized()) return true
-        return suspendCancellableCoroutine { continuation ->
-            val listener = object : Shizuku.OnRequestPermissionResultListener {
-                override fun onRequestPermissionResult(requestCode: Int, grantResult: Int) {
-                    if (requestCode != REQUEST) return
-                    Shizuku.removeRequestPermissionResultListener(this)
-                    continuation.resume(grantResult == PackageManager.PERMISSION_GRANTED)
-                }
-            }
-            Shizuku.addRequestPermissionResultListener(listener)
-            continuation.invokeOnCancellation { Shizuku.removeRequestPermissionResultListener(listener) }
-            Shizuku.requestPermission(REQUEST)
-        }
-    }
-
-    private fun prefs(context: Context) = context.getSharedPreferences("update", Context.MODE_PRIVATE)
-
-    /** 这个版本静默安装失败过：之后弹窗，走系统安装器。 */
-    fun failed(context: Context, version: Long) = prefs(context).getLong("failed", 0) == version
-
-    fun markFailed(context: Context, version: Long) = prefs(context).edit().putLong("failed", version).apply()
 
     /** 成功时应用进程会被系统结束，这个函数不一定返回。 */
     suspend fun install(context: Context, file: File, relaunch: Boolean) {

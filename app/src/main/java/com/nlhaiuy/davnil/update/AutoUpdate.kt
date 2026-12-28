@@ -25,7 +25,7 @@ object AutoUpdate {
     @Volatile var playing = false
     private fun prefs(context: Context) = context.getSharedPreferences("update", Context.MODE_PRIVATE)
 
-    fun enabled(context: Context) = prefs(context).getBoolean("auto", false)
+    fun enabled(context: Context) = prefs(context).getBoolean("auto", true)
 
     fun setEnabled(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean("auto", value).apply()
@@ -60,20 +60,15 @@ object AutoUpdate {
 
     internal suspend fun run(context: Context, periodic: Boolean) {
         if (!enabled(context) || busy(context, periodic)) return
-        if (!ShizukuInstall.await() || !ShizukuInstall.authorized()) return
+        // Shizuku 的连接要等一下才送到
+        ShizukuInstall.await()
+        if (!Install.silent(context)) return
         val update = Updater.check(context) ?: return
-        if (ShizukuInstall.failed(context, update.version)) return
+        if (Install.needsUser(context, update.version)) return
         val file = Updater.download(context, update)
-        // 下载期间可能开始播放了
-        if (busy(context, periodic)) return
-        try {
-            ShizukuInstall.install(context, file, relaunch = visible)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            ShizukuInstall.markFailed(context, update.version)
-            throw e
-        }
+        // 下载期间可能开始播放了；没有 Shizuku 时装完不能自动重开，界面开着就等下次
+        if (busy(context, periodic) || (visible && !ShizukuInstall.authorized())) return
+        Install.run(context, file, update.version, relaunch = visible)
     }
 }
 

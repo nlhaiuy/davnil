@@ -1,9 +1,7 @@
 package com.nlhaiuy.davnil.data
 
 import android.content.Context
-import android.content.Intent
 import com.nlhaiuy.davnil.R
-import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -70,15 +68,5 @@ object Updater {
             file.outputStream().use { response.body.byteStream().copyTo(it) }
         }
         file
-    }
-
-    /** 交给系统安装器；系统会校验签名是否与已安装版本一致。 */
-    fun install(context: Context, file: File) {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-        context.startActivity(
-            Intent(Intent.ACTION_VIEW)
-                .setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
     }
 }

@@ -13,7 +13,6 @@ import kotlinx.coroutines.withContext
 import com.nlhaiuy.davnil.data.Update
 import com.nlhaiuy.davnil.data.Updater
 import com.nlhaiuy.davnil.update.AutoUpdate
-import com.nlhaiuy.davnil.update.ShizukuInstall
 import kotlinx.coroutines.CancellationException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -252,34 +251,13 @@ fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> U
                     },
                 )
                 var auto by remember { mutableStateOf(AutoUpdate.enabled(context)) }
-                var shizuku by remember { mutableStateOf<String?>(null) }
                 fun toggle(value: Boolean) {
-                    shizuku = null
-                    if (!value) {
-                        auto = false
-                        AutoUpdate.setEnabled(context, false)
-                        return
-                    }
-                    scope.launch {
-                        when {
-                            !ShizukuInstall.await() -> shizuku = "Shizuku 没有运行，请先启动它"
-                            !ShizukuInstall.requestPermission() -> shizuku = "没有获得 Shizuku 授权"
-                            else -> {
-                                auto = true
-                                AutoUpdate.setEnabled(context, true)
-                            }
-                        }
-                    }
-                }
-                // 重启手机后 Shizuku 要重新启动，开着也可能暂时用不了
-                LaunchedEffect(auto) {
-                    if (auto && !(ShizukuInstall.await() && ShizukuInstall.authorized())) {
-                        shizuku = "Shizuku 现在不可用，启动它之后自动恢复"
-                    }
+                    auto = value
+                    AutoUpdate.setEnabled(context, value)
                 }
                 ListItem(
                     headlineContent = { Text("自动更新") },
-                    supportingContent = { Text(shizuku ?: "通过 Shizuku 在后台安装，不打断播放和传输") },
+                    supportingContent = { Text("离开应用后自动安装，不打断播放和传输") },
                     trailingContent = { Switch(auto, { toggle(it) }) },
                     modifier = Modifier.clickable { toggle(!auto) },
                 )
