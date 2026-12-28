@@ -323,6 +323,11 @@ def _():
     shot("44-encrypted-image")
     if "1/1" not in texts():
         raise RuntimeError("加密 zip 里的图片没有打开")
+    key("KEYCODE_BACK")
+    tap("出行清单.txt")
+    time.sleep(2)
+    if not any("充电器" in t for t in texts()):
+        raise RuntimeError("加密 zip 里中文名的文件没有打开")
 
 
 @section("encrypted-7z")

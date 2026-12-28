@@ -15,4 +15,6 @@ adb logcat -c
 python3 tools/screenshot/drive.py "$out" "$work/data"
 adb logcat -d -b crash > "$out/crash.txt"
 adb logcat -d | grep -E "davnil|AndroidRuntime" | tail -n 300 > "$out/logcat.txt"
+# 应用崩溃也要算失败
+grep -qE "Fatal signal|FATAL EXCEPTION" "$out/crash.txt" && echo "应用崩溃过，见 crash.txt" >> "$out/result.txt"
 kill $server

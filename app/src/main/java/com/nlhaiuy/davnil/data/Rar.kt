@@ -81,7 +81,9 @@ private fun openEntry(archive: Long, path: String, encryptedAllowed: Boolean): I
         while (true) {
             val entry = Libarchive.readNextHeader(archive)
             if (entry == 0L) throw IOException("压缩包里找不到这个文件")
-            if (clean(entryName(entry)) == path) {
+            // 列目录用的是另一个库时，两边对文件名编码的理解可能不同，按两种方式都比一下
+            val raw = ArchiveEntry.pathname(entry)?.let { clean(decodeName(it)) }
+            if (clean(entryName(entry)) == path || raw == path) {
                 if (!encryptedAllowed && ArchiveEntry.isEncrypted(entry)) throw IOException("暂不支持加密的 RAR")
                 break
             }

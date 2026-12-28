@@ -68,7 +68,7 @@ import java.nio.ByteBuffer
 import kotlin.math.roundToInt
 
 /** 让 PdfRenderer 像读本地文件一样读服务器上的文件，翻到哪页下载哪页。 */
-private fun remoteDescriptor(context: Context, file: RemoteFile): ParcelFileDescriptor {
+private fun remoteDescriptor(context: Context, file: RemoteFile, onError: () -> Unit): ParcelFileDescriptor {
     val thread = HandlerThread("pdf").apply { start() }
     val callback = object : ProxyFileDescriptorCallback() {
         override fun onGetSize(): Long = file.size()
@@ -79,6 +79,7 @@ private fun remoteDescriptor(context: Context, file: RemoteFile): ParcelFileDesc
             while (target.hasRemaining() && file.read(target) >= 0) Unit
             target.position()
         } catch (_: Exception) {
+            onError()
             throw ErrnoException("read", OsConstants.EIO)
         }
 
@@ -94,6 +95,7 @@ private fun remoteDescriptor(context: Context, file: RemoteFile): ParcelFileDesc
 private class Document(private val context: Context, private val client: WebDavClient, private val key: PdfFile) {
     private var renderer: PdfRenderer? = null
     private val lock = Mutex()
+    @Volatile private var readFailed = false
     private val pages = object : LruCache<Int, Bitmap>(64 * 1024 * 1024) {
         override fun sizeOf(key: Int, value: Bitmap) = value.byteCount
     }
@@ -105,7 +107,7 @@ private class Document(private val context: Context, private val client: WebDavC
             ParcelFileDescriptor.open(local, ParcelFileDescriptor.MODE_READ_ONLY)
         } else {
             val size = key.size.takeIf { it >= 0 } ?: throw IOException("服务器没有给出文件大小")
-            remoteDescriptor(context, RemoteFile(client, key.url, size))
+            remoteDescriptor(context, RemoteFile(client, key.url, size)) { readFailed = true }
         }
         try {
             val opened = if (password == null) PdfRenderer(descriptor)
@@ -119,7 +121,7 @@ private class Document(private val context: Context, private val client: WebDavC
     }
 
     suspend fun page(index: Int, width: Int): Bitmap = locked {
-        pages.get(index) ?: checkNotNull(renderer).openPage(index).use { page ->
+        pages.get(index) ?: run { readFailed = false; checkNotNull(renderer).openPage(index) }.use { page ->
             var w = width
             var h = (w.toLong() * page.height / page.width.coerceAtLeast(1)).toInt()
             // 特别长的页按高度限制
@@ -130,6 +132,8 @@ private class Document(private val context: Context, private val client: WebDavC
             val bitmap = Bitmap.createBitmap(w.coerceAtLeast(1), h.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
             bitmap.eraseColor(android.graphics.Color.WHITE)
             page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            // 读取中途断网时画出来的是残缺的页，不能缓存
+            if (readFailed) throw IOException("网络读取失败")
             pages.put(index, bitmap)
             bitmap
         }
@@ -272,7 +276,9 @@ fun PdfScreen(client: WebDavClient, key: PdfFile, onBack: () -> Unit) {
 private fun PdfPage(document: Document, index: Int, width: Int) {
     var bitmap by remember(index) { mutableStateOf<Bitmap?>(null) }
     var error by remember(index) { mutableStateOf<String?>(null) }
-    LaunchedEffect(index, width) {
+    var attempt by remember(index) { mutableStateOf(0) }
+    LaunchedEffect(index, width, attempt) {
+        error = null
         try {
             bitmap = document.page(index, width)
         } catch (e: CancellationException) {
@@ -285,7 +291,10 @@ private fun PdfPage(document: Document, index: Int, width: Int) {
         val page = bitmap
         when {
             page != null -> ZoomableAsyncImage(page, "第 ${index + 1} 页", Modifier.fillMaxSize())
-            error != null -> Text(error.orEmpty())
+            error != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(error.orEmpty())
+                TextButton({ attempt++ }) { Text("重试") }
+            }
             else -> Loading()
         }
     }
