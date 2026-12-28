@@ -2,4 +2,6 @@
 <resources>
     <string name="update_api" translatable="false">https://api.github.com/repos/nlhaiuy/davnil/releases/latest</string>
     <string name="update_downloads" translatable="false">https://github.com/nlhaiuy/davnil/</string>
+    <!-- 离开应用多久后才自动安装 -->
+    <integer name="update_quiet_seconds">300</integer>
 </resources>

@@ -23,7 +23,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        AutoUpdate.visible = true
+        AutoUpdate.onForeground(this)
         model.onReturn()
         // 启用应用锁时，最近任务列表不显示内容
         setRecentsScreenshotEnabled(!model.appLock)
@@ -33,8 +33,7 @@ class MainActivity : ComponentActivity() {
         // 已锁定时不刷新离开时间
         if (!model.locked.value) model.onLeave()
         super.onStop()
-        AutoUpdate.visible = false
-        if (!isChangingConfigurations) AutoUpdate.scheduleSoon(this)
+        if (!isChangingConfigurations) AutoUpdate.onBackground(this)
     }
 
     override fun onNewIntent(intent: Intent) {
