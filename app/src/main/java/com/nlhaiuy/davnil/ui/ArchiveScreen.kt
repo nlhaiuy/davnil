@@ -205,6 +205,7 @@ fun ArchiveScreen(client: WebDavClient, key: ArchiveFile, onBack: () -> Unit) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                android.util.Log.w("davnil", "压缩包操作失败", e)
                 val wrong = session.password != null && e is java.io.IOException
                 if (wrong) session.forgetPassword()
                 scope.launch { snackbar.showSnackbar(if (wrong) "打不开：密码不对或文件损坏" else describe(e)) }

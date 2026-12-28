@@ -16,6 +16,8 @@ private fun openReader(channel: SeekableByteChannel, password: String?, vararg f
     val archive = Libarchive.readNew()
     try {
         for (format in formats) Libarchive.readSupportFormatByCode(archive, format)
+        // 默认目标编码装不下中文，文件名一转换就报错
+        Libarchive.setCharset(archive, "UTF-8".toByteArray())
         if (password != null) Libarchive.readAddPassphrase(archive, password.toByteArray())
         channel.position(0)
         val buffer = ByteBuffer.allocateDirect(64 * 1024)
