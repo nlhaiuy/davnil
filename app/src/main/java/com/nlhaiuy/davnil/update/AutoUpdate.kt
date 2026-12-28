@@ -54,11 +54,12 @@ object AutoUpdate {
             .schedule(builder(context, SOON).build())
     }
 
-    private fun busy(context: Context) = playing ||
+    /** 定时任务随时会跑，不能打断正在用应用的人；离开应用触发的那次，中途回来也照装。 */
+    private fun busy(context: Context, periodic: Boolean) = (periodic && visible) || playing ||
         Transfers.get(context).items.value.any { it.status == Status.RUNNING || it.status == Status.QUEUED }
 
     internal suspend fun run(context: Context, periodic: Boolean) {
-        if (!enabled(context) || busy(context)) return
+        if (!enabled(context) || busy(context, periodic)) return
         if (!ShizukuInstall.await() || !ShizukuInstall.authorized()) return
         // 一小时内查过、确认没有新版本就不再查
         if (!periodic && System.currentTimeMillis() - prefs(context).getLong("latest", 0) < 3600_000L) return
@@ -69,7 +70,7 @@ object AutoUpdate {
         }
         val file = Updater.download(context, update)
         // 下载期间可能开始播放了
-        if (!busy(context)) ShizukuInstall.install(context, file, relaunch = visible)
+        if (!busy(context, periodic)) ShizukuInstall.install(context, file, relaunch = visible)
     }
 }
 
