@@ -2,7 +2,9 @@ package com.nlhaiuy.davnil.data
 
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.apache.commons.compress.archivers.sevenz.SevenZArchiveEntry
+import org.apache.commons.compress.PasswordRequiredException
 import org.apache.commons.compress.archivers.sevenz.SevenZFile
+import org.apache.commons.compress.archivers.sevenz.SevenZMethod
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
 import org.apache.commons.compress.archivers.zip.ZipFile
 import java.io.Closeable
@@ -73,7 +75,7 @@ class RemoteFile(private val client: WebDavClient, private val url: String, priv
 }
 
 /** 压缩包里的一项；path 用 / 分隔，末尾不带 /。 */
-data class ArchiveItem(val path: String, val isDirectory: Boolean, val size: Long) {
+data class ArchiveItem(val path: String, val isDirectory: Boolean, val size: Long, val encrypted: Boolean = false) {
     val name: String get() = path.substringAfterLast('/')
 }
 
@@ -135,14 +137,15 @@ class Archive private constructor(
     override fun close() = source.close()
 
     companion object {
-        fun open(channel: SeekableByteChannel, name: String): Archive =
+        /** 目录本身加密又没给密码时抛 PasswordRequiredException。 */
+        fun open(channel: SeekableByteChannel, name: String, password: String? = null): Archive =
             when (name.substringAfterLast('.').lowercase()) {
-                "7z" -> sevenZip(channel)
+                "7z" -> sevenZip(channel, password)
                 "rar", "cbr" -> Archive(channel, listRar(channel)) { path -> openRarEntry(channel, path) }
-                else -> zip(channel)
+                else -> zip(channel, password)
             }
 
-        private fun zip(channel: SeekableByteChannel): Archive {
+        private fun zip(channel: SeekableByteChannel, password: String?): Archive {
             val file = ZipFile.builder()
                 .setSeekableByteChannel(channel)
                 .setCharset(Charsets.UTF_8)
@@ -155,24 +158,34 @@ class Archive private constructor(
                     !entry.generalPurposeBit.usesUTF8ForNames()
                 entries[clean(if (plain) decodeName(entry.rawName) else entry.name)] = entry
             }
-            val items = entries.map { (path, entry) -> ArchiveItem(path, entry.isDirectory, entry.size) }
+            val items = entries.map { (path, entry) ->
+                ArchiveItem(path, entry.isDirectory, entry.size, entry.generalPurposeBit.usesEncryption())
+            }
             return Archive(file, items) { path ->
                 val entry = entries.getValue(path)
-                if (entry.generalPurposeBit.usesEncryption()) throw IOException("暂不支持加密的压缩包")
-                if (!file.canReadEntryData(entry)) throw IOException("不支持这种压缩方式")
-                file.getInputStream(entry)
+                // commons-compress 不会解密，加密的交给 libarchive
+                if (entry.generalPurposeBit.usesEncryption()) {
+                    openZipEntry(channel, path, password ?: throw PasswordRequiredException(path))
+                } else {
+                    if (!file.canReadEntryData(entry)) throw IOException("不支持这种压缩方式")
+                    file.getInputStream(entry)
+                }
             }
         }
 
-        private fun sevenZip(channel: SeekableByteChannel): Archive {
+        private fun sevenZip(channel: SeekableByteChannel, password: String?): Archive {
             val file = SevenZFile.builder()
                 .setSeekableByteChannel(channel)
                 // 字典过大的压缩包会耗尽内存
                 .setMaxMemoryLimitKiB(192 * 1024)
+                .apply { if (password != null) setPassword(password.toCharArray()) }
                 .get()
             val entries = LinkedHashMap<String, SevenZArchiveEntry>()
             for (entry in file.entries) entries[clean(entry.name)] = entry
-            val items = entries.map { (path, entry) -> ArchiveItem(path, entry.isDirectory, entry.size) }
+            val items = entries.map { (path, entry) ->
+                val encrypted = entry.contentMethods?.any { it.method == SevenZMethod.AES256SHA256 } == true
+                ArchiveItem(path, entry.isDirectory, entry.size, encrypted)
+            }
             return Archive(file, items) { path -> file.getInputStream(entries.getValue(path)) }
         }
     }

@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -50,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -74,6 +76,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.apache.commons.compress.PasswordRequiredException
 import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
 import java.io.File
 import java.io.FileInputStream
@@ -87,15 +90,21 @@ private const val MAX_TEXT = 1024L * 1024
 private class Session(private val context: Context, private val client: WebDavClient, private val key: ArchiveFile) {
     private var archive: Archive? = null
     private val lock = Mutex()
+    var password: String? = null
+        private set
 
-    suspend fun open(): List<ArchiveItem> = locked {
+    /** 换密码后重新打开。 */
+    suspend fun open(newPassword: String? = password): List<ArchiveItem> = locked {
+        archive?.close()
+        archive = null
+        password = newPassword
         File(context.cacheDir, "open").deleteRecursively()
         val local = Offline.file(context, key.url, key.size.takeIf { it >= 0 })
         val channel = if (local != null) FileInputStream(local).channel else {
             val size = key.size.takeIf { it >= 0 } ?: throw java.io.IOException("服务器没有给出文件大小")
             RemoteFile(client, key.url, size)
         }
-        Archive.open(channel, key.title).also { archive = it }.items
+        Archive.open(channel, key.title, password).also { archive = it }.items
     }
 
     /** 取出到缓存；已经取过的直接用。 */
@@ -135,6 +144,11 @@ private class Session(private val context: Context, private val client: WebDavCl
         }
     }
 
+    /** 密码不对时忘掉它，下次重新问。 */
+    fun forgetPassword() {
+        password = null
+    }
+
     suspend fun close() = withContext(NonCancellable) { locked { archive?.close() } }
 
     private suspend fun <T> locked(block: suspend () -> T): T =
@@ -155,6 +169,9 @@ fun ArchiveScreen(client: WebDavClient, key: ArchiveFile, onBack: () -> Unit) {
     var viewing by remember { mutableStateOf<ArchiveItem?>(null) }
     var text by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
     var saveAll by remember { mutableStateOf<List<ArchiveItem>?>(null) }
+    // 非空时弹密码框，输对后继续原来要做的事
+    var afterPassword by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var resume by remember { mutableStateOf<(() -> Unit)?>(null) }
     var progress by remember { mutableStateOf("") }
     // 每个目录记住滚动位置；看图看到哪张下次打开还能找到
     val lists = remember(key) { HashMap<String, LazyListState>() }
@@ -166,6 +183,8 @@ fun ArchiveScreen(client: WebDavClient, key: ArchiveFile, onBack: () -> Unit) {
             items = session.open()
         } catch (e: CancellationException) {
             throw e
+        } catch (_: PasswordRequiredException) {
+            afterPassword = {}
         } catch (e: Exception) {
             error = describe(e)
         }
@@ -186,7 +205,9 @@ fun ArchiveScreen(client: WebDavClient, key: ArchiveFile, onBack: () -> Unit) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                scope.launch { snackbar.showSnackbar(describe(e)) }
+                val wrong = session.password != null && e is java.io.IOException
+                if (wrong) session.forgetPassword()
+                scope.launch { snackbar.showSnackbar(if (wrong) "打不开：密码不对或文件损坏" else describe(e)) }
             } finally {
                 busy = null
             }
@@ -195,7 +216,15 @@ fun ArchiveScreen(client: WebDavClient, key: ArchiveFile, onBack: () -> Unit) {
 
     fun extension(item: ArchiveItem) = item.name.substringAfterLast('.', "").lowercase()
 
+    fun withPassword(needed: Boolean, action: () -> Unit) {
+        if (needed && session.password == null) afterPassword = action else action()
+    }
+
     fun open(item: ArchiveItem) {
+        if (item.encrypted && session.password == null) {
+            afterPassword = { open(item) }
+            return
+        }
         when {
             item.isDirectory -> directory = item.path
             item.isPicture -> viewing = item
@@ -226,6 +255,14 @@ fun ArchiveScreen(client: WebDavClient, key: ArchiveFile, onBack: () -> Unit) {
             text != null -> text = null
             viewing != null -> viewing = null
             else -> directory = directory.substringBeforeLast('/', "")
+        }
+    }
+
+    LaunchedEffect(resume, busy) {
+        val action = resume
+        if (action != null && busy == null) {
+            resume = null
+            action()
         }
     }
 
@@ -335,9 +372,11 @@ fun ArchiveScreen(client: WebDavClient, key: ArchiveFile, onBack: () -> Unit) {
                             trailingContent = if (item.isDirectory) null else {
                                 {
                                     IconButton({
-                                        work("正在保存…") {
-                                            session.save(item)
-                                            scope.launch { snackbar.showSnackbar("已保存到 Download/davnil") }
+                                        withPassword(item.encrypted) {
+                                            work("正在保存…") {
+                                                session.save(item)
+                                                scope.launch { snackbar.showSnackbar("已保存到 Download/davnil") }
+                                            }
                                         }
                                     }) { Icon(painterResource(R.drawable.ic_download), "保存到手机") }
                                 }
@@ -362,17 +401,45 @@ fun ArchiveScreen(client: WebDavClient, key: ArchiveFile, onBack: () -> Unit) {
             confirmButton = {
                 TextButton({
                     saveAll = null
-                    work("正在保存…") {
-                        files.forEachIndexed { index, item ->
-                            progress = "正在保存 ${index + 1}/${files.size}\n${item.name}"
-                            session.save(item, listOf(root) + item.path.split('/').dropLast(1))
+                    withPassword(files.any { it.encrypted }) {
+                        work("正在保存…") {
+                            files.forEachIndexed { index, item ->
+                                progress = "正在保存 ${index + 1}/${files.size}\n${item.name}"
+                                session.save(item, listOf(root) + item.path.split('/').dropLast(1))
+                            }
+                            scope.launch { snackbar.showSnackbar("已保存 ${files.size} 个文件") }
                         }
-                        scope.launch { snackbar.showSnackbar("已保存 ${files.size} 个文件") }
                     }
                 }) { Text("保存") }
             },
             dismissButton = { TextButton({ saveAll = null }) { Text("取消") } },
         )
+    }
+
+    afterPassword?.let { action ->
+        PasswordDialog(
+            onDismiss = {
+                afterPassword = null
+                if (items == null) onBack()
+            },
+        ) { input ->
+            afterPassword = null
+            work("正在打开…") {
+                try {
+                    items = session.open(input)
+                    resume = action
+                } catch (e: PasswordRequiredException) {
+                    throw e
+                } catch (e: java.io.IOException) {
+                    // 目录也加密时，密码不对会在这里失败
+                    if (items == null) {
+                        session.forgetPassword()
+                        afterPassword = action
+                    }
+                    throw e
+                }
+            }
+        }
     }
 
     busy?.let { (_, job) ->
@@ -382,6 +449,23 @@ fun ArchiveScreen(client: WebDavClient, key: ArchiveFile, onBack: () -> Unit) {
             confirmButton = { TextButton({ job.cancel() }) { Text("取消") } },
         )
     }
+}
+
+@Composable
+private fun PasswordDialog(onDismiss: () -> Unit, onPassword: (String) -> Unit) {
+    var input by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("需要密码") },
+        text = {
+            OutlinedTextField(
+                input, { input = it }, singleLine = true, label = { Text("压缩包密码") },
+                visualTransformation = PasswordVisualTransformation(),
+            )
+        },
+        confirmButton = { TextButton({ onPassword(input) }, enabled = input.isNotEmpty()) { Text("打开") } },
+        dismissButton = { TextButton(onDismiss) { Text("取消") } },
+    )
 }
 
 private val ArchiveItem.isPicture: Boolean
@@ -397,7 +481,10 @@ private fun ArchiveImage(session: Session, item: ArchiveItem) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = describe(e)
+            if (item.encrypted && e is java.io.IOException) {
+                session.forgetPassword()
+                error = "打不开：密码不对或文件损坏"
+            } else error = describe(e)
         }
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

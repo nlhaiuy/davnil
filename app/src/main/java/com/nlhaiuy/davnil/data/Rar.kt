@@ -11,12 +11,12 @@ import me.zhanghai.android.libarchive.Archive as Libarchive
 private const val DIRECTORY = 0x4000 // AE_IFDIR
 private const val FILE_TYPE = 0xF000
 
-/** 从头打开一遍 libarchive；读取位置由 channel 决定，所以同一时间只能有一个。 */
-private fun openRar(channel: SeekableByteChannel): Long {
+/** RAR 和带密码的 zip 用 libarchive 读。每次从头打开；读取位置由 channel 决定，所以同一时间只能有一个。 */
+private fun openReader(channel: SeekableByteChannel, password: String?, vararg formats: Int): Long {
     val archive = Libarchive.readNew()
     try {
-        Libarchive.readSupportFormatByCode(archive, Libarchive.FORMAT_RAR)
-        Libarchive.readSupportFormatByCode(archive, Libarchive.FORMAT_RAR_V5)
+        for (format in formats) Libarchive.readSupportFormatByCode(archive, format)
+        if (password != null) Libarchive.readAddPassphrase(archive, password.toByteArray())
         channel.position(0)
         val buffer = ByteBuffer.allocateDirect(64 * 1024)
         Libarchive.readSetReadCallback<Any?>(archive) { _, _ ->
@@ -46,7 +46,7 @@ private fun entryName(entry: Long): String =
     ArchiveEntry.pathnameUtf8(entry) ?: decodeName(ArchiveEntry.pathname(entry) ?: ByteArray(0))
 
 internal fun listRar(channel: SeekableByteChannel): List<ArchiveItem> = try {
-    val archive = openRar(channel)
+    val archive = openReader(channel, null, *rarFormats)
     try {
         val items = LinkedHashMap<String, ArchiveItem>()
         while (true) {
@@ -65,14 +65,22 @@ internal fun listRar(channel: SeekableByteChannel): List<ArchiveItem> = try {
     throw IOException("读不了这个 RAR（可能加密、分卷或已损坏）", e)
 }
 
-internal fun openRarEntry(channel: SeekableByteChannel, path: String): InputStream {
-    val archive = openRar(channel)
+private val rarFormats = intArrayOf(Libarchive.FORMAT_RAR, Libarchive.FORMAT_RAR_V5)
+
+internal fun openRarEntry(channel: SeekableByteChannel, path: String): InputStream =
+    openEntry(openReader(channel, null, *rarFormats), path, encryptedAllowed = false)
+
+/** 只用来读带密码的 zip 条目。 */
+internal fun openZipEntry(channel: SeekableByteChannel, path: String, password: String): InputStream =
+    openEntry(openReader(channel, password, Libarchive.FORMAT_ZIP), path, encryptedAllowed = true)
+
+private fun openEntry(archive: Long, path: String, encryptedAllowed: Boolean): InputStream {
     try {
         while (true) {
             val entry = Libarchive.readNextHeader(archive)
             if (entry == 0L) throw IOException("压缩包里找不到这个文件")
             if (clean(entryName(entry)) == path) {
-                if (ArchiveEntry.isEncrypted(entry)) throw IOException("暂不支持加密的 RAR")
+                if (!encryptedAllowed && ArchiveEntry.isEncrypted(entry)) throw IOException("暂不支持加密的 RAR")
                 break
             }
             Libarchive.readDataSkip(archive)
