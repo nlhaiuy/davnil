@@ -58,6 +58,7 @@ dependencies {
     // 在线查看 zip 和 7z；xz 是 7z 常用的 LZMA 算法
     implementation("org.apache.commons:commons-compress:1.28.0")
     implementation("org.tukaani:xz:1.13")
+    implementation("me.zhanghai.android.libarchive:library:1.1.6")
     implementation("dev.jdtech.mpv:libmpv:1.1.0")
     implementation("androidx.media3:media3-exoplayer:1.11.2")
     implementation("androidx.media3:media3-session:1.11.2")

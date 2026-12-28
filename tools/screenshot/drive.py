@@ -45,7 +45,7 @@ def find(label, timeout=20, last=False):
         if time.time() > end:
             raise RuntimeError(f"找不到「{label}」")
         # 文件可能在屏幕下方，向上滑一段再找
-        if re.search(r"\.(mp3|mp4|zip|txt|pdf)$", label) and scrolls < 3:
+        if re.search(r"\.(mp3|mp4|zip|txt|pdf|rar)$", label) and scrolls < 3:
             shell("input swipe 500 1700 500 1100 300")
             scrolls += 1
         time.sleep(1)
@@ -289,6 +289,20 @@ def _():
     time.sleep(3)
     if "2 / 8" not in texts():
         raise RuntimeError("没有回到上次看到的页")
+
+
+@section("rar")
+def _():
+    files_root()
+    tap("相册.rar")
+    time.sleep(2)
+    shot("41-rar")
+    tap("照片")
+    tap("IMG_20261201")
+    time.sleep(2)
+    shot("42-rar-image")
+    if "1/2" not in texts():
+        raise RuntimeError("RAR 里的图片没有打开")
 
 
 @section("shuffle-play-next")

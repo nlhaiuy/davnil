@@ -15,7 +15,7 @@ import java.nio.channels.SeekableByteChannel
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 
-private val archiveExtensions = setOf("zip", "cbz", "7z")
+private val archiveExtensions = setOf("zip", "cbz", "7z", "rar", "cbr")
 
 val DavEntry.isArchive: Boolean
     get() = !isDirectory && name.substringAfterLast('.', "").lowercase() in archiveExtensions
@@ -101,13 +101,13 @@ fun filesUnder(items: List<ArchiveItem>, directory: String): List<ArchiveItem> =
     items.filter { !it.isDirectory && (directory.isEmpty() || it.path.startsWith("$directory/")) }
 
 /** 没有标明 UTF-8 的文件名，先按 UTF-8 试，不行就是中文系统常用的 GBK。 */
-private fun decodeName(raw: ByteArray): String = try {
+internal fun decodeName(raw: ByteArray): String = try {
     Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(raw)).toString()
 } catch (_: CharacterCodingException) {
     String(raw, Charset.forName("GBK"))
 }
 
-private fun clean(path: String) = path.replace('\\', '/').trim('/')
+internal fun clean(path: String) = path.replace('\\', '/').trim('/')
 
 /** 打开的压缩包。读取会阻塞，只能在后台线程上用，且不能并发。 */
 class Archive private constructor(
@@ -136,7 +136,11 @@ class Archive private constructor(
 
     companion object {
         fun open(channel: SeekableByteChannel, name: String): Archive =
-            if (name.endsWith(".7z", ignoreCase = true)) sevenZip(channel) else zip(channel)
+            when (name.substringAfterLast('.').lowercase()) {
+                "7z" -> sevenZip(channel)
+                "rar", "cbr" -> Archive(channel, listRar(channel)) { path -> openRarEntry(channel, path) }
+                else -> zip(channel)
+            }
 
         private fun zip(channel: SeekableByteChannel): Archive {
             val file = ZipFile.builder()
