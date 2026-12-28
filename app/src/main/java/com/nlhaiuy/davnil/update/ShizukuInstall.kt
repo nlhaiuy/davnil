@@ -63,7 +63,7 @@ object ShizukuInstall {
     suspend fun install(context: Context, file: File, relaunch: Boolean) {
         // 只装本应用的更新版本；签名由系统校验
         val info = context.packageManager.getPackageArchiveInfo(file.path, 0)
-        if (info?.packageName != context.packageName || info.longVersionCode <= Updater.installedVersion(context)) {
+        if (info == null || info.packageName != context.packageName || info.longVersionCode <= Updater.installedVersion(context)) {
             throw IOException("安装包不对")
         }
         val args = Shizuku.UserServiceArgs(ComponentName(context.packageName, InstallerService::class.java.name))
@@ -72,7 +72,7 @@ object ShizukuInstall {
             .version(Updater.installedVersion(context).toInt())
         lateinit var connection: ServiceConnection
         val installer = withTimeoutOrNull(15_000) {
-            suspendCancellableCoroutine { continuation ->
+            suspendCancellableCoroutine<IInstaller> { continuation ->
                 connection = object : ServiceConnection {
                     override fun onServiceConnected(name: ComponentName, binder: IBinder) {
                         if (continuation.isActive) continuation.resume(IInstaller.Stub.asInterface(binder))
