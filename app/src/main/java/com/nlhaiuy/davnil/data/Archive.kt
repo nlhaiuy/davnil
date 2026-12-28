@@ -96,6 +96,10 @@ fun childrenOf(items: List<ArchiveItem>, directory: String): List<ArchiveItem> {
     }
 }
 
+/** directory 下（含子文件夹）的所有文件。 */
+fun filesUnder(items: List<ArchiveItem>, directory: String): List<ArchiveItem> =
+    items.filter { !it.isDirectory && (directory.isEmpty() || it.path.startsWith("$directory/")) }
+
 /** 没有标明 UTF-8 的文件名，先按 UTF-8 试，不行就是中文系统常用的 GBK。 */
 private fun decodeName(raw: ByteArray): String = try {
     Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(raw)).toString()

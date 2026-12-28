@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -28,6 +29,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -59,6 +61,7 @@ import com.nlhaiuy.davnil.data.Offline
 import com.nlhaiuy.davnil.data.RemoteFile
 import com.nlhaiuy.davnil.data.WebDavClient
 import com.nlhaiuy.davnil.data.childrenOf
+import com.nlhaiuy.davnil.data.filesUnder
 import com.nlhaiuy.davnil.data.isImage
 import com.nlhaiuy.davnil.data.safeFileName
 import com.nlhaiuy.davnil.player.toUtf8
@@ -109,11 +112,11 @@ private class Session(private val context: Context, private val client: WebDavCl
         target
     }
 
-    /** 存到系统的 Download/davnil。 */
-    suspend fun save(item: ArchiveItem) = locked {
+    /** 存到系统的 Download/davnil，folders 是其下的子目录。 */
+    suspend fun save(item: ArchiveItem, folders: List<String> = emptyList()) = locked {
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, safeFileName(item.name))
-            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/davnil")
+            put(MediaStore.Downloads.RELATIVE_PATH, (listOf(Environment.DIRECTORY_DOWNLOADS, "davnil") + folders.map(::safeFileName)).joinToString("/"))
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
         val resolver = context.contentResolver
@@ -151,6 +154,12 @@ fun ArchiveScreen(client: WebDavClient, key: ArchiveFile, onBack: () -> Unit) {
     var busy by remember { mutableStateOf<Pair<String, Job>?>(null) }
     var viewing by remember { mutableStateOf<ArchiveItem?>(null) }
     var text by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
+    var saveAll by remember { mutableStateOf<List<ArchiveItem>?>(null) }
+    var progress by remember { mutableStateOf("") }
+    // 每个目录记住滚动位置；看图看到哪张下次打开还能找到
+    val lists = remember(key) { HashMap<String, LazyListState>() }
+    val read = remember { context.getSharedPreferences("archive_read", Context.MODE_PRIVATE) }
+    fun readKey(folder: String) = "${key.url}\n$folder"
 
     LaunchedEffect(session) {
         try {
@@ -170,6 +179,7 @@ fun ArchiveScreen(client: WebDavClient, key: ArchiveFile, onBack: () -> Unit) {
 
     fun work(label: String, block: suspend () -> Unit) {
         if (busy != null) return
+        progress = label
         busy = label to scope.launch {
             try {
                 block()
@@ -226,6 +236,16 @@ fun ArchiveScreen(client: WebDavClient, key: ArchiveFile, onBack: () -> Unit) {
     if (shownImage != null && children != null) {
         val images = children.filter { !it.isDirectory && it.isPicture }
         val pager = rememberPagerState(images.indexOf(shownImage).coerceAtLeast(0)) { images.size }
+        LaunchedEffect(pager.currentPage) {
+            val path = images.getOrNull(pager.currentPage)?.path ?: return@LaunchedEffect
+            read.edit().putString(readKey(directory), path).apply()
+            // 返回列表时停在刚看的那张附近
+            val index = children.indexOfFirst { it.path == path }
+            val list = lists[directory]
+            if (list != null && list.layoutInfo.visibleItemsInfo.none { it.index == index }) {
+                list.requestScrollToItem(index)
+            }
+        }
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             HorizontalPager(pager, key = { images[it].path }) { page ->
                 ArchiveImage(session, images[page])
@@ -260,6 +280,14 @@ fun ArchiveScreen(client: WebDavClient, key: ArchiveFile, onBack: () -> Unit) {
                         }
                     }) { Icon(painterResource(R.drawable.ic_back), "返回") }
                 },
+                actions = {
+                    val files = items?.let { filesUnder(it, directory) }.orEmpty()
+                    if (shownText == null && files.isNotEmpty()) {
+                        IconButton({ saveAll = files }) {
+                            Icon(painterResource(R.drawable.ic_download), "全部保存")
+                        }
+                    }
+                },
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -277,11 +305,22 @@ fun ArchiveScreen(client: WebDavClient, key: ArchiveFile, onBack: () -> Unit) {
                 )
                 children == null -> Loading(Modifier.align(Alignment.Center))
                 children.isEmpty() -> Text("压缩包是空的", Modifier.align(Alignment.Center))
-                else -> LazyColumn(Modifier.fillMaxSize()) {
+                else -> {
+                    val last = read.getString(readKey(directory), null)
+                    val state = lists.getOrPut(directory) {
+                        LazyListState(children.indexOfFirst { it.path == last }.coerceAtLeast(0))
+                    }
+                    LazyColumn(Modifier.fillMaxSize(), state) {
                     itemsIndexed(children, key = { _, it -> it.path }) { index, item ->
                         ListItem(
                             colors = groupColors(),
-                            headlineContent = { Text(item.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                            headlineContent = {
+                                Text(
+                                    item.name, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    color = if (item.path == last) MaterialTheme.colorScheme.primary
+                                    else Color.Unspecified,
+                                )
+                            },
                             supportingContent = if (item.isDirectory) null else {
                                 { Text(Formatter.formatShortFileSize(context, item.size.coerceAtLeast(0))) }
                             },
@@ -306,15 +345,40 @@ fun ArchiveScreen(client: WebDavClient, key: ArchiveFile, onBack: () -> Unit) {
                             modifier = Modifier.groupItem(index, children.size).clickable { open(item) },
                         )
                     }
+                    }
                 }
             }
         }
     }
 
-    busy?.let { (label, job) ->
+    saveAll?.let { files ->
+        val total = Formatter.formatShortFileSize(context, files.sumOf { it.size.coerceAtLeast(0) })
+        // 按压缩包名建文件夹，里面保持原来的结构
+        val root = key.title.substringBeforeLast('.')
+        AlertDialog(
+            onDismissRequest = { saveAll = null },
+            title = { Text("全部保存到手机？") },
+            text = { Text("${files.size} 个文件，共 $total，存到 Download/davnil/$root") },
+            confirmButton = {
+                TextButton({
+                    saveAll = null
+                    work("正在保存…") {
+                        files.forEachIndexed { index, item ->
+                            progress = "正在保存 ${index + 1}/${files.size}\n${item.name}"
+                            session.save(item, listOf(root) + item.path.split('/').dropLast(1))
+                        }
+                        scope.launch { snackbar.showSnackbar("已保存 ${files.size} 个文件") }
+                    }
+                }) { Text("保存") }
+            },
+            dismissButton = { TextButton({ saveAll = null }) { Text("取消") } },
+        )
+    }
+
+    busy?.let { (_, job) ->
         AlertDialog(
             onDismissRequest = {},
-            text = { Text(label) },
+            text = { Text(progress) },
             confirmButton = { TextButton({ job.cancel() }) { Text("取消") } },
         )
     }

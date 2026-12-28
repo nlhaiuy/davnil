@@ -219,7 +219,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         store.clear()
         viewModelScope.launch(Dispatchers.IO) { Offline.clear(getApplication()) }
         val app = getApplication<Application>()
-        listOf("queue", "folders").forEach { app.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().apply() }
+        listOf("queue", "folders", "archive_read").forEach { app.getSharedPreferences(it, Context.MODE_PRIVATE).edit().clear().apply() }
         viewModelScope.launch(Dispatchers.IO) { AudioCache.clear(app) }
         positions.edit().clear().apply()
         listings.clear()

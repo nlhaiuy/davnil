@@ -679,6 +679,7 @@ private fun Thumbnail(client: WebDavClient, entry: DavEntry, loader: ImageLoader
         entry.isVideo -> R.drawable.ic_video
         entry.isAudio -> R.drawable.ic_music
         entry.isImage -> R.drawable.ic_image
+        entry.isArchive -> R.drawable.ic_archive
         else -> R.drawable.ic_file
     }
     var shown by remember(entry.cacheKey) { mutableStateOf(false) }

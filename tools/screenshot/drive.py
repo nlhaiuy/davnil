@@ -260,6 +260,17 @@ def _():
     tap("IMG_20261201")
     time.sleep(2)
     shot("36-archive-image")
+    key("KEYCODE_BACK")
+    tap("全部保存")
+    shot("37-archive-save-all")
+    tap("保存")
+    time.sleep(4)
+    shot("38-archive-saved")
+    shell("ls -R /sdcard/Download/davnil/照片打包 > /sdcard/saved.txt")
+    listing = str(shell("cat /sdcard/saved.txt"))
+    print("全部保存", listing.count(".jpg"), "张", flush=True)
+    if listing.count(".jpg") != 6:
+        raise RuntimeError("全部保存的文件数不对")
 
 
 @section("shuffle-play-next")
