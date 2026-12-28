@@ -15,6 +15,7 @@ import com.nlhaiuy.davnil.data.Updater
 import com.nlhaiuy.davnil.update.AutoUpdate
 import com.nlhaiuy.davnil.update.ShizukuInstall
 import android.app.Activity
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -247,15 +248,16 @@ private fun Navigation(model: AppModel, client: WebDavClient) {
             .then(if (showTabs) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier),
         backStack = backStack,
         onBack = ::back,
-        // 进入目录从右侧滑入，返回（含预见式返回手势）反向
+        // 整页不透明地平移，不做淡入淡出：半透明叠在一起文字会重影。
+        // 进入时新页从右侧盖上来，返回（含预见式返回手势）时当前页向右移开
         transitionSpec = {
-            (slideInHorizontally { it / 4 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 8 } + fadeOut())
+            slideInHorizontally(tween(300)) { it } togetherWith slideOutHorizontally(tween(300)) { -it / 4 }
         },
         popTransitionSpec = {
-            (slideInHorizontally { -it / 8 } + fadeIn()) togetherWith (slideOutHorizontally { it / 4 } + fadeOut())
+            slideInHorizontally(tween(300)) { -it / 4 } togetherWith slideOutHorizontally(tween(300)) { it }
         },
         predictivePopTransitionSpec = {
-            (slideInHorizontally { -it / 8 } + fadeIn()) togetherWith (slideOutHorizontally { it / 4 } + fadeOut())
+            slideInHorizontally(tween(300)) { -it / 4 } togetherWith slideOutHorizontally(tween(300)) { it }
         },
         // 保存各层目录的滚动位置和 ViewModel
         entryDecorators = listOf(

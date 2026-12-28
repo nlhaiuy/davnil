@@ -129,6 +129,8 @@ fun BrowserScreen(
 ) {
     var entries by remember { mutableStateOf(model.cached(key.directory)) }
     var refreshing by remember { mutableStateOf(false) }
+    // 只有下拉刷新才显示转圈；进目录时的后台刷新不打扰已经显示的列表
+    var pulled by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -420,8 +422,17 @@ fun BrowserScreen(
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         PullToRefreshBox(
-            isRefreshing = refreshing,
-            onRefresh = { scope.launch { refresh() } },
+            isRefreshing = pulled,
+            onRefresh = {
+                scope.launch {
+                    pulled = true
+                    try {
+                        refresh()
+                    } finally {
+                        pulled = false
+                    }
+                }
+            },
             modifier = Modifier.padding(padding).fillMaxSize(),
         ) {
             val list = shown
