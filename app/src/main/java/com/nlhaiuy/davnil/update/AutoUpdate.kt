@@ -62,9 +62,18 @@ object AutoUpdate {
         if (!enabled(context) || busy(context, periodic)) return
         if (!ShizukuInstall.await() || !ShizukuInstall.authorized()) return
         val update = Updater.check(context) ?: return
+        if (ShizukuInstall.failed(context, update.version)) return
         val file = Updater.download(context, update)
         // 下载期间可能开始播放了
-        if (!busy(context, periodic)) ShizukuInstall.install(context, file, relaunch = visible)
+        if (busy(context, periodic)) return
+        try {
+            ShizukuInstall.install(context, file, relaunch = visible)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ShizukuInstall.markFailed(context, update.version)
+            throw e
+        }
     }
 }
 

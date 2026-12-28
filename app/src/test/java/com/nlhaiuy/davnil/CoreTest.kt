@@ -6,6 +6,8 @@ import com.nlhaiuy.davnil.data.capacity
 import com.nlhaiuy.davnil.data.DavEntry
 import com.nlhaiuy.davnil.data.ServerCheck
 import com.nlhaiuy.davnil.data.SortBy
+import com.nlhaiuy.davnil.data.Update
+import com.nlhaiuy.davnil.data.Updater
 import com.nlhaiuy.davnil.data.sortedFor
 import com.nlhaiuy.davnil.data.WebDavClient
 import com.nlhaiuy.davnil.data.findDeleted
@@ -32,6 +34,26 @@ import org.junit.Test
 import java.nio.charset.Charset
 
 class CoreTest {
+    @Test
+    fun updateCheckFallsBackToReleasePage() {
+        MockWebServer().use { server ->
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    if (request.url.encodedPath == "/repo/releases/latest") {
+                        MockResponse.Builder().code(302).addHeader("Location", "/repo/releases/tag/v70").build()
+                    } else MockResponse.Builder().code(403).build()
+            }
+            server.start()
+            val api = server.url("/api").toString()
+            val downloads = server.url("/repo/").toString()
+            assertEquals(
+                Update(70, "${downloads}releases/download/v70/app-release.apk"),
+                Updater.latest(api, downloads, 64),
+            )
+            assertEquals(null, Updater.latest(api, downloads, 70))
+        }
+    }
+
     @Test
     fun parsesListing() {
         fun item(href: String, type: String = "") =

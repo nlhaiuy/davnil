@@ -1,5 +1,6 @@
 package com.nlhaiuy.davnil.ui
 
+import android.widget.Toast
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -10,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import com.nlhaiuy.davnil.data.Diagnostics
 import com.nlhaiuy.davnil.data.Update
 import com.nlhaiuy.davnil.data.Updater
 import com.nlhaiuy.davnil.update.ShizukuInstall
@@ -22,7 +24,7 @@ fun UpdateDialog(update: Update, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val silent = remember { ShizukuInstall.authorized() }
+    val silent = remember { ShizukuInstall.authorized() && !ShizukuInstall.failed(context, update.version) }
     AlertDialog(
         onDismissRequest = { if (!busy) onClose() },
         title = { Text("发现新版本 ${update.version}") },
@@ -38,8 +40,18 @@ fun UpdateDialog(update: Update, onClose: () -> Unit) {
                 scope.launch {
                     try {
                         val file = Updater.download(context, update)
-                        if (silent) ShizukuInstall.install(context, file, relaunch = true)
-                        else Updater.install(context, file)
+                        val installed = silent && try {
+                            ShizukuInstall.install(context, file, relaunch = true)
+                            true
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            ShizukuInstall.markFailed(context, update.version)
+                            Diagnostics.record("Shizuku 安装", e.message.orEmpty())
+                            Toast.makeText(context, "Shizuku 安装失败，改用系统安装", Toast.LENGTH_LONG).show()
+                            false
+                        }
+                        if (!installed) Updater.install(context, file)
                         onClose()
                     } catch (e: CancellationException) {
                         throw e

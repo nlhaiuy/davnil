@@ -59,6 +59,13 @@ object ShizukuInstall {
         }
     }
 
+    private fun prefs(context: Context) = context.getSharedPreferences("update", Context.MODE_PRIVATE)
+
+    /** 这个版本静默安装失败过：之后弹窗，走系统安装器。 */
+    fun failed(context: Context, version: Long) = prefs(context).getLong("failed", 0) == version
+
+    fun markFailed(context: Context, version: Long) = prefs(context).edit().putLong("failed", version).apply()
+
     /** 成功时应用进程会被系统结束，这个函数不一定返回。 */
     suspend fun install(context: Context, file: File, relaunch: Boolean) {
         // 只装本应用的更新版本；签名由系统校验

@@ -23,17 +23,40 @@ object Updater {
 
     /** 没有更新时返回 null。 */
     suspend fun check(context: Context): Update? = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url(context.getString(R.string.update_api)).build()
-        http.newCall(request).execute().use { response ->
-            if (response.code == 404) return@withContext null
+        latest(context.getString(R.string.update_api), context.getString(R.string.update_downloads), installedVersion(context))
+    }
+
+    /** 先问接口；接口限流或连不上时改看发布页。两条路都不通就报接口的错误。 */
+    internal fun latest(api: String, downloads: String, installed: Long): Update? = try {
+        fromApi(api, downloads, installed)
+    } catch (e: Exception) {
+        try {
+            fromPage(downloads, installed)
+        } catch (_: Exception) {
+            throw e
+        }
+    }
+
+    private fun fromApi(api: String, downloads: String, installed: Long): Update? =
+        http.newCall(Request.Builder().url(api).build()).execute().use { response ->
+            if (response.code == 404) return null
             if (!response.isSuccessful) throw HttpStatusException(response.code)
             val json = JSONObject(response.body.string())
-            val version = json.getString("tag_name").removePrefix("v").toLongOrNull() ?: return@withContext null
-            if (version <= installedVersion(context)) return@withContext null
+            val version = json.getString("tag_name").removePrefix("v").toLongOrNull() ?: return null
+            if (version <= installed) return null
             val url = json.getJSONArray("assets").getJSONObject(0).getString("browser_download_url")
-            if (!url.startsWith(context.getString(R.string.update_downloads))) throw IOException("下载地址异常")
+            if (!url.startsWith(downloads)) throw IOException("下载地址异常")
             Update(version, url)
         }
+
+    /** releases/latest 会跳转到 releases/tag/v版本号，不受接口限额影响。 */
+    private fun fromPage(downloads: String, installed: Long): Update? {
+        val client = http.newBuilder().followRedirects(false).build()
+        val request = Request.Builder().url("${downloads}releases/latest").head().build()
+        val location = client.newCall(request).execute().use { it.header("Location") }
+        val version = location?.substringAfterLast("/tag/v", "")?.toLongOrNull() ?: throw IOException("读不到版本号")
+        if (version <= installed) return null
+        return Update(version, "${downloads}releases/download/v$version/app-release.apk")
     }
 
     suspend fun download(context: Context, update: Update): File = withContext(Dispatchers.IO) {

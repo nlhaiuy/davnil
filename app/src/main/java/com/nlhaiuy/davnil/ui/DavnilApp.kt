@@ -172,7 +172,8 @@ fun DavnilApp() {
                         return@repeatOnLifecycle
                     }
                     // 开了自动更新且 Shizuku 可用时交给后台，不弹窗
-                    val silent = AutoUpdate.enabled(context) && ShizukuInstall.await() && ShizukuInstall.authorized()
+                    val silent = AutoUpdate.enabled(context) && ShizukuInstall.await() && ShizukuInstall.authorized() &&
+                        !(found != null && ShizukuInstall.failed(context, found.version))
                     // 点过“以后再说”的版本一天内不再弹
                     val dismissed = found?.version == prefs.getLong("dismissed", 0) &&
                         System.currentTimeMillis() - prefs.getLong("dismissedAt", 0) < 24 * 3600_000L
