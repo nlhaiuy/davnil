@@ -11,10 +11,11 @@ adb shell pm grant com.nlhaiuy.davnil android.permission.POST_NOTIFICATIONS
 # 固定状态栏和关掉首次进入全屏的提示，免得挡住画面
 adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell settings put system screen_off_timeout 600000
+adb install "$work/shizuku.apk"
 adb logcat -c
 python3 tools/screenshot/drive.py "$out" "$work/data"
 adb logcat -d -b crash > "$out/crash.txt"
-adb logcat -d | grep -E "davnil|AndroidRuntime" | tail -n 300 > "$out/logcat.txt"
+adb logcat -d | grep -E "davnil|AndroidRuntime|Shizuku|shizuku" | tail -n 400 > "$out/logcat.txt"
 # 应用崩溃也要算失败
 grep -qE "Fatal signal|FATAL EXCEPTION" "$out/crash.txt" && echo "应用崩溃过，见 crash.txt" >> "$out/result.txt"
 kill $server

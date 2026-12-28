@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.nlhaiuy.davnil.data.Update
 import com.nlhaiuy.davnil.data.Updater
+import com.nlhaiuy.davnil.update.ShizukuInstall
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -21,17 +22,24 @@ fun UpdateDialog(update: Update, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val silent = remember { ShizukuInstall.authorized() }
     AlertDialog(
         onDismissRequest = { if (!busy) onClose() },
         title = { Text("发现新版本 ${update.version}") },
-        text = { Text(error ?: if (busy) "下载中…" else "下载后由系统安装，账户和设置保留。") },
+        text = { Text(error ?: when {
+            busy -> if (silent) "下载并安装中…" else "下载中…"
+            silent -> "由 Shizuku 安装，完成后应用自动重开，账户和设置保留。"
+            else -> "下载后由系统安装，账户和设置保留。"
+        }) },
         confirmButton = {
             TextButton({
                 busy = true
                 error = null
                 scope.launch {
                     try {
-                        Updater.install(context, Updater.download(context, update))
+                        val file = Updater.download(context, update)
+                        if (silent) ShizukuInstall.install(context, file, relaunch = true)
+                        else Updater.install(context, file)
                         onClose()
                     } catch (e: CancellationException) {
                         throw e

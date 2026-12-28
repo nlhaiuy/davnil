@@ -8,6 +8,8 @@ import androidx.compose.material3.Badge
 import android.content.Context
 import com.nlhaiuy.davnil.data.Update
 import com.nlhaiuy.davnil.data.Updater
+import com.nlhaiuy.davnil.update.AutoUpdate
+import com.nlhaiuy.davnil.update.ShizukuInstall
 import android.app.Activity
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -156,7 +158,9 @@ fun DavnilApp() {
                 val prefs = context.getSharedPreferences("update", Context.MODE_PRIVATE)
                 if (System.currentTimeMillis() - prefs.getLong("checked", 0) < 24 * 3600_000L) return@LaunchedEffect
                 runCatching { Updater.check(context) }.onSuccess {
-                    update = it
+                    // 开了自动更新且 Shizuku 可用时交给后台，不弹窗
+                    val silent = AutoUpdate.enabled(context) && ShizukuInstall.await() && ShizukuInstall.authorized()
+                    update = it.takeUnless { silent }
                     prefs.edit().putLong("checked", System.currentTimeMillis()).apply()
                 }
             }

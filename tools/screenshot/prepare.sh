@@ -57,6 +57,13 @@ cat > "$overlay/res/xml/test_network.xml" <<'XML'
     </base-config>
 </network-security-config>
 XML
+mkdir -p "$overlay/res/values"
+cat > "$overlay/res/values/update.xml" <<'XML'
+<resources>
+    <string name="update_api" translatable="false">https://10.0.2.2:8443/update/latest.json</string>
+    <string name="update_downloads" translatable="false">https://10.0.2.2:8443/update/</string>
+</resources>
+XML
 cat > "$overlay/AndroidManifest.xml" <<'XML'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application android:networkSecurityConfig="@xml/test_network" />

@@ -67,6 +67,13 @@ class Handler(SimpleHTTPRequestHandler):
         self.reply(207, xml.encode(), [("Content-Type", "application/xml; charset=utf-8")])
 
     def do_GET(self):
+        # 冒充应用更新源：和 GitHub 一样不需要认证
+        if self.path.startswith("/update/"):
+            file = os.path.join(os.path.dirname(ROOT), "update", os.path.basename(self.path))
+            if not os.path.isfile(file):
+                return self.reply(404)
+            with open(file, "rb") as f:
+                return self.reply(200, f.read())
         path = self.target()
         if path is None:
             return

@@ -2,6 +2,7 @@ package com.nlhaiuy.davnil.data
 
 import android.content.Context
 import android.content.Intent
+import com.nlhaiuy.davnil.R
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -15,7 +16,6 @@ data class Update(val version: Long, val url: String)
 
 /** 从公开仓库的 Releases 检查并安装新版本。不携带任何账户信息。 */
 object Updater {
-    private const val REPO = "nlhaiuy/davnil"
     private val http = OkHttpClient()
 
     fun installedVersion(context: Context): Long =
@@ -23,7 +23,7 @@ object Updater {
 
     /** 没有更新时返回 null。 */
     suspend fun check(context: Context): Update? = withContext(Dispatchers.IO) {
-        val request = Request.Builder().url("https://api.github.com/repos/$REPO/releases/latest").build()
+        val request = Request.Builder().url(context.getString(R.string.update_api)).build()
         http.newCall(request).execute().use { response ->
             if (response.code == 404) return@withContext null
             if (!response.isSuccessful) throw HttpStatusException(response.code)
@@ -31,7 +31,7 @@ object Updater {
             val version = json.getString("tag_name").removePrefix("v").toLongOrNull() ?: return@withContext null
             if (version <= installedVersion(context)) return@withContext null
             val url = json.getJSONArray("assets").getJSONObject(0).getString("browser_download_url")
-            if (!url.startsWith("https://github.com/$REPO/")) throw IOException("下载地址异常")
+            if (!url.startsWith(context.getString(R.string.update_downloads))) throw IOException("下载地址异常")
             Update(version, url)
         }
     }

@@ -41,7 +41,18 @@ jobs:
       - name: 构建调试包
         env:
           DAVNIL_EMULATOR: "1"
-        run: gradle --no-daemon assembleDebug
+        run: |
+          # 自动更新测试要两个“新版本”，先打好放到测试服务器上
+          mkdir -p "$RUNNER_TEMP/shots/update"
+          for version in 90001 90002; do
+            GITHUB_RUN_NUMBER=$version gradle --no-daemon assembleDebug
+            cp app/build/outputs/apk/debug/*.apk "$RUNNER_TEMP/shots/update/v$version.apk"
+          done
+          gradle --no-daemon assembleDebug
+      - name: 下载 Shizuku
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download -R RikkaApps/Shizuku -p '*.apk' -O "$RUNNER_TEMP/shots/shizuku.apk"
       - name: 模拟器截图
         uses: reactivecircus/android-emulator-runner@v2
         with:

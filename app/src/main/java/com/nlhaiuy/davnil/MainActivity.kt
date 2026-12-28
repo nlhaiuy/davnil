@@ -9,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import com.nlhaiuy.davnil.transfer.Transfers
 import com.nlhaiuy.davnil.ui.DavnilApp
+import com.nlhaiuy.davnil.update.AutoUpdate
 
 class MainActivity : ComponentActivity() {
     private val model: AppModel by viewModels()
@@ -22,6 +23,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        AutoUpdate.visible = true
         model.onReturn()
         // 启用应用锁时，最近任务列表不显示内容
         setRecentsScreenshotEnabled(!model.appLock)
@@ -31,6 +33,8 @@ class MainActivity : ComponentActivity() {
         // 已锁定时不刷新离开时间
         if (!model.locked.value) model.onLeave()
         super.onStop()
+        AutoUpdate.visible = false
+        if (!isChangingConfigurations) AutoUpdate.scheduleSoon(this)
     }
 
     override fun onNewIntent(intent: Intent) {

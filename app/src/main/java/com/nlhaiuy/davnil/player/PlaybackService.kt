@@ -34,6 +34,7 @@ import com.nlhaiuy.davnil.MainActivity
 import com.nlhaiuy.davnil.data.CredentialStore
 import com.nlhaiuy.davnil.data.Diagnostics
 import com.nlhaiuy.davnil.data.WebDavClient
+import com.nlhaiuy.davnil.update.AutoUpdate
 import okhttp3.Call
 
 /** 音乐后台播放：通知栏、锁屏和耳机控制由 MediaSession 提供。 */
@@ -95,6 +96,11 @@ class PlaybackService : MediaSessionService() {
         player.addListener(object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) SleepTimer.cancel()
+            }
+        })
+        player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                AutoUpdate.playing = isPlaying
             }
         })
         val queue = QueueStore(this)
@@ -249,6 +255,7 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onDestroy() {
+        AutoUpdate.playing = false
         unregisterNetwork?.invoke()
         scope.cancel()
         session?.run {

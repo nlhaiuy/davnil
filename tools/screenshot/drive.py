@@ -473,5 +473,80 @@ def _():
     shell("locksettings clear --old 1234")
 
 
+def publish(version):
+    """让测试服务器宣布有这个版本。"""
+    with open(os.path.join(os.path.dirname(DATA), "update", "latest.json"), "w") as f:
+        f.write('{"tag_name": "v%d", "assets": [{"browser_download_url": '
+                '"https://10.0.2.2:8443/update/v%d.apk"}]}' % (version, version))
+
+
+def wait_version(version, timeout=120):
+    end = time.time() + timeout
+    while time.time() < end:
+        if f"versionCode={version} " in shell(f"dumpsys package {PACKAGE}"):
+            return
+        time.sleep(3)
+    shot(f"fail-version-{version}")
+    raise RuntimeError(f"没有装上版本 {version}")
+
+
+def open_auto_update():
+    restart()
+    tap("设置", last=True)
+    for _ in range(6):
+        if any(n.get("text") == "自动更新" for n in nodes()):
+            break
+        shell("input swipe 500 1600 500 700 300")
+        time.sleep(1)
+
+
+@section("shizuku-start")
+def _():
+    shell("am start -n moe.shizuku.privileged.api/moe.shizuku.manager.MainActivity")
+    time.sleep(5)
+    folder = shell("pm path moe.shizuku.privileged.api").split("package:")[1].split()[0].rsplit("/", 1)[0]
+    print(shell(f"{folder}/lib/x86_64/libshizuku.so"), flush=True)
+    time.sleep(5)
+    shot("48-shizuku")
+
+
+@section("shizuku-authorize")
+def _():
+    open_auto_update()
+    tap("自动更新")
+    time.sleep(3)
+    shot("49-permission")
+    tap("Allow all the time")
+    time.sleep(2)
+    shot("50-auto-on")
+
+
+@section("shizuku-manual-update")
+def _():
+    publish(90001)
+    open_auto_update()
+    tap("检查更新")
+    time.sleep(4)
+    shot("51-update-dialog")
+    tap("更新", last=True)
+    wait_version(90001)
+    time.sleep(8)
+    shot("52-relaunched")
+    if PACKAGE not in shell("dumpsys activity activities | grep topResumedActivity"):
+        raise RuntimeError("装完没有自动重新打开")
+
+
+@section("shizuku-background-update")
+def _():
+    publish(90002)
+    restart()
+    key("KEYCODE_HOME", 20)
+    shell(f"cmd jobscheduler run -f {PACKAGE} 3")
+    wait_version(90002)
+    time.sleep(5)
+    if PACKAGE in shell("dumpsys activity activities | grep topResumedActivity"):
+        raise RuntimeError("后台更新不应该把应用弹到前台")
+
+
 with open(f"{OUT}/result.txt", "w") as f:
     f.write("\n".join(failures) or "全部步骤完成")
