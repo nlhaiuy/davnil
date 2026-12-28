@@ -242,6 +242,7 @@ fun BrowserScreen(
                 shown.orEmpty().filter { it.isAudio && parentOf(it.url) == parentOf(entry.url) }, entry.url,
             )
             entry.isArchive -> onOpen(ArchiveFile(entry.url, entry.name, entry.size ?: -1))
+            entry.name.endsWith(".pdf", ignoreCase = true) -> onOpen(PdfFile(entry.url, entry.name, entry.size ?: -1))
             entry.name.substringAfterLast('.', "").lowercase() in textExtensions && (entry.size ?: 0) <= 1024 * 1024 ->
                 onOpen(TextFile(entry.url, entry.name))
             opening == null -> opening = scope.launch {
@@ -680,6 +681,7 @@ private fun Thumbnail(client: WebDavClient, entry: DavEntry, loader: ImageLoader
         entry.isAudio -> R.drawable.ic_music
         entry.isImage -> R.drawable.ic_image
         entry.isArchive -> R.drawable.ic_archive
+        entry.name.endsWith(".pdf", ignoreCase = true) -> R.drawable.ic_pdf
         else -> R.drawable.ic_file
     }
     var shown by remember(entry.cacheKey) { mutableStateOf(false) }

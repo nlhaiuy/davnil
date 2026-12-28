@@ -67,6 +67,7 @@ fun OfflineScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
                 item.url,
             )
             entry.isArchive -> onOpen(ArchiveFile(item.url, item.name, item.file.length()))
+            item.name.endsWith(".pdf", ignoreCase = true) -> onOpen(PdfFile(item.url, item.name, item.file.length()))
             item.name.substringAfterLast('.', "").lowercase() in textExtensions && item.file.length() <= 1024 * 1024 ->
                 onOpen(TextFile(item.url, item.name))
             else -> {
@@ -119,6 +120,7 @@ fun OfflineScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
                                     entry.isAudio -> R.drawable.ic_music
                                     entry.isImage -> R.drawable.ic_image
                                     entry.isArchive -> R.drawable.ic_archive
+                                    item.name.endsWith(".pdf", ignoreCase = true) -> R.drawable.ic_pdf
                                     else -> R.drawable.ic_file
                                 },
                             )

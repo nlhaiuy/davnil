@@ -65,6 +65,7 @@ fun typeColors(icon: Int): Pair<Color, Color> {
         R.drawable.ic_folder -> colors.primaryContainer to colors.onPrimaryContainer
         R.drawable.ic_video, R.drawable.ic_image -> colors.tertiaryContainer to colors.onTertiaryContainer
         R.drawable.ic_music -> colors.secondaryContainer to colors.onSecondaryContainer
+        R.drawable.ic_pdf -> colors.errorContainer to colors.onErrorContainer
         else -> colors.surfaceContainerHighest to colors.onSurfaceVariant
     }
 }

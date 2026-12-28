@@ -45,7 +45,7 @@ def find(label, timeout=20, last=False):
         if time.time() > end:
             raise RuntimeError(f"找不到「{label}」")
         # 文件可能在屏幕下方，向上滑一段再找
-        if re.search(r"\.(mp3|mp4|zip|txt)$", label) and scrolls < 3:
+        if re.search(r"\.(mp3|mp4|zip|txt|pdf)$", label) and scrolls < 3:
             shell("input swipe 500 1700 500 1100 300")
             scrolls += 1
         time.sleep(1)
@@ -271,6 +271,24 @@ def _():
     print("全部保存", listing.count(".jpg"), "张", flush=True)
     if listing.count(".jpg") != 6:
         raise RuntimeError("全部保存的文件数不对")
+
+
+@section("pdf")
+def _():
+    files_root()
+    tap("说明书.pdf")
+    time.sleep(3)
+    shot("39-pdf")
+    shell("input swipe 500 1600 500 500 200")
+    time.sleep(2)
+    shot("40-pdf-page2")
+    if "2 / 8" not in texts():
+        raise RuntimeError("翻页后页码不对")
+    key("KEYCODE_BACK")
+    tap("说明书.pdf")
+    time.sleep(3)
+    if "2 / 8" not in texts():
+        raise RuntimeError("没有回到上次看到的页")
 
 
 @section("shuffle-play-next")
