@@ -33,6 +33,8 @@ private fun openReader(channel: SeekableByteChannel, password: String?, vararg f
             channel.position(base + offset)
             channel.position()
         }
+        // 回调用不到它，但不设的话 libarchive 打开时会空指针崩溃
+        Libarchive.readSetCallbackData<Any?>(archive, null)
         Libarchive.readOpen1(archive)
         return archive
     } catch (e: Exception) {
