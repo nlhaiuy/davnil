@@ -60,7 +60,7 @@ object VideoThumbnails {
         }
 
     /** 按块请求，单个视频最多下载 24 MB。 */
-    private class RangeSource(
+    internal class RangeSource(
         private val client: WebDavClient,
         private val url: String,
         private val length: Long,

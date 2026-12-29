@@ -15,6 +15,9 @@ for name in "晴天的下午" "Night Drive" "一首名字特别特别长的歌�
   ffmpeg -v error -f lavfi -i "sine=frequency=330:duration=180" -metadata title="$name" -metadata artist="测试歌手" \
     -b:a 64k "$data/音乐/$name.mp3"
 done
+# 一首带内嵌封面的歌
+ffmpeg -v error -i "$data/音乐/Night Drive.mp3" -i "$data/照片/IMG_20261202_0930.jpg" -map 0:a -map 1:v -c copy \
+  -id3v2_version 3 -disposition:v attached_pic "$work/art.mp3" && mv "$work/art.mp3" "$data/音乐/Night Drive.mp3"
 # 随机播放测试用：歌多一些，碰巧选中的机会才小
 mkdir -p "$data/随机测试"
 for n in 1 2 3 4 5 6 7 8; do

@@ -13,6 +13,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.runtime.produceState
 import com.nlhaiuy.davnil.data.Offline
 import com.nlhaiuy.davnil.data.VideoThumbnails
+import com.nlhaiuy.davnil.data.AudioCovers
 import java.io.File
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -705,6 +706,20 @@ fun Thumbnail(client: WebDavClient, entry: DavEntry, loader: ImageLoader, allowN
                 value = VideoThumbnails.get(context, client, entry, unmetered)
             }
             frame?.let {
+                AsyncImage(
+                    model = it, imageLoader = loader, contentDescription = null,
+                    contentScale = ContentScale.Crop, onSuccess = { shown = true },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        if (entry.isAudio) {
+            // 和视频一样，只在不计流量的网络上读取
+            val cover by produceState<File?>(null, entry.cacheKey, allowNetwork) {
+                val unmetered = !context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
+                value = AudioCovers.get(context, client, entry, unmetered)
+            }
+            cover?.let {
                 AsyncImage(
                     model = it, imageLoader = loader, contentDescription = null,
                     contentScale = ContentScale.Crop, onSuccess = { shown = true },
