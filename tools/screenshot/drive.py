@@ -573,8 +573,8 @@ def _():
     shell("am start -n moe.shizuku.privileged.api/moe.shizuku.manager.MainActivity")
     time.sleep(5)
     shot("49-shizuku-home")
-    if not tap_any("Authorized", "authorized", timeout=8):
-        raise RuntimeError("Shizuku 里找不到授权应用入口")
+    # 标题带数量，如 “Authorized 0 applications”
+    tap("uthorized", timeout=8)
     time.sleep(3)
     shot("49-shizuku-apps")
     tap("davnil")
