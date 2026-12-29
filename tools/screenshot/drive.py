@@ -501,33 +501,12 @@ def _():
     shot("59-category-jump")
 
 
-@section("foreground-check")
-def _():
-    restart()
-    time.sleep(6)
-    publish(90001)
-    key("KEYCODE_HOME", 3)
-    shell(f"am start -n {PACKAGE}/.MainActivity")
-    find("发现新版本 90001")
-    shot("53-foreground-check")
-    tap("以后再说")
-    time.sleep(6)
-    key("KEYCODE_HOME", 3)
-    shell(f"am start -n {PACKAGE}/.MainActivity")
-    time.sleep(5)
-    if any("发现新版本" in t for t in texts()):
-        raise RuntimeError("点过以后再说的版本不应该马上再弹")
-
-
 @section("session-first-update")
 def _():
     """没有 Shizuku：第一次要在系统里允许安装。"""
     publish(90001)
-    open_auto_update()
-    tap("检查更新")
-    time.sleep(4)
-    tap("更新", last=True)
-    time.sleep(8)
+    restart()
+    time.sleep(6)
     shot("60-system-prompt")
     toggled = False
     for step in range(8):
@@ -547,19 +526,17 @@ def _():
     wait_version(90001, 60)
 
 
-@section("session-background-update")
+@section("session-instant-update")
 def _():
-    """允许过一次之后，离开应用就静默装好。"""
+    """允许过一次之后，打开应用发现新版本就直接装好。"""
+    time.sleep(40)  # 系统要求两次静默更新间隔 30 秒以上
     publish(90002)
     restart()
-    time.sleep(4)
-    if any("发现新版本" in t for t in texts()):
-        raise RuntimeError("能自动安装时不应该弹窗")
-    key("KEYCODE_HOME", 20)
-    shell(f"cmd jobscheduler run -f {PACKAGE} 3")
     wait_version(90002)
-    time.sleep(5)
+    time.sleep(3)
     shot("63-after-silent")
+    restart()
+    shot("64-updated-toast")
 
 
 @section("shizuku-start")
@@ -588,18 +565,17 @@ def _():
     shot("50-shizuku-granted")
 
 
-@section("shizuku-background-update")
+@section("shizuku-instant-update")
 def _():
     # 收回系统安装权限，这次只能靠 Shizuku
     shell(f"appops set {PACKAGE} REQUEST_INSTALL_PACKAGES deny")
     publish(90003)
     restart()
-    key("KEYCODE_HOME", 20)
-    shell(f"cmd jobscheduler run -f {PACKAGE} 3")
     wait_version(90003)
-    time.sleep(5)
-    if PACKAGE in shell("dumpsys activity activities | grep topResumedActivity"):
-        raise RuntimeError("后台更新不应该把应用弹到前台")
+    time.sleep(8)
+    shot("65-relaunched")
+    if PACKAGE not in shell("dumpsys activity activities | grep topResumedActivity"):
+        raise RuntimeError("装完没有自动重新打开")
 
 
 @section("app-lock")

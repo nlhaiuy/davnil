@@ -3,6 +3,8 @@ package com.nlhaiuy.davnil.data
 import android.content.Context
 import com.nlhaiuy.davnil.R
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -57,16 +59,23 @@ object Updater {
         return Update(version, "${downloads}releases/download/v$version/app-release.apk")
     }
 
-    suspend fun download(context: Context, update: Update): File = withContext(Dispatchers.IO) {
-        val folder = File(context.cacheDir, "update").apply {
-            deleteRecursively()
-            mkdirs()
+    private val downloading = Mutex()
+
+    /** 下载过的版本直接复用；先写临时文件，下完整了才改名。 */
+    suspend fun download(context: Context, update: Update): File = downloading.withLock {
+        withContext(Dispatchers.IO) {
+            val folder = File(context.cacheDir, "update")
+            val file = File(folder, "davnil-${update.version}.apk")
+            if (file.isFile) return@withContext file
+            folder.deleteRecursively()
+            folder.mkdirs()
+            val part = File(folder, "part")
+            http.newCall(Request.Builder().url(update.url).build()).execute().use { response ->
+                if (!response.isSuccessful) throw HttpStatusException(response.code)
+                part.outputStream().use { response.body.byteStream().copyTo(it) }
+            }
+            if (!part.renameTo(file)) throw IOException("保存安装包失败")
+            file
         }
-        val file = File(folder, "davnil.apk")
-        http.newCall(Request.Builder().url(update.url).build()).execute().use { response ->
-            if (!response.isSuccessful) throw HttpStatusException(response.code)
-            file.outputStream().use { response.body.byteStream().copyTo(it) }
-        }
-        file
     }
 }

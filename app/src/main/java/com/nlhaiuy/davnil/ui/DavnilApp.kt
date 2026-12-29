@@ -10,11 +10,11 @@ import com.nlhaiuy.davnil.transfer.Status
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Badge
 import android.content.Context
+import android.net.ConnectivityManager
 import com.nlhaiuy.davnil.data.Update
 import com.nlhaiuy.davnil.data.Updater
 import com.nlhaiuy.davnil.update.AutoUpdate
 import com.nlhaiuy.davnil.update.Install
-import com.nlhaiuy.davnil.update.ShizukuInstall
 import android.app.Activity
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -179,11 +179,13 @@ fun DavnilApp() {
                         // 没网等情况下次回来再查
                         return@repeatOnLifecycle
                     }
-                    ShizukuInstall.await()
-                    // 能自动装就不打扰；否则每个版本只问一次
-                    update = found?.takeUnless {
-                        (AutoUpdate.enabled(context) && Install.silent(context) && !Install.needsUser(context, it.version)) ||
-                            Install.prompted(context, it.version)
+                    val metered = context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
+                    update = if (found != null && AutoUpdate.enabled(context) && !metered) {
+                        // 发现就装，不弹应用自己的窗
+                        AutoUpdate.installNow(context, found)
+                        null
+                    } else {
+                        found?.takeUnless { Install.prompted(context, it.version) }
                     }
                 }
             }

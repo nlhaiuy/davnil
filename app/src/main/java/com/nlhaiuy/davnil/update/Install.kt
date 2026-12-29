@@ -22,7 +22,12 @@ object Install {
 
     fun markNeedsUser(context: Context, version: Long) = prefs(context).edit().putLong("manual", version).apply()
 
-    /** 每个版本最多弹一次窗。 */
+    /** 这个版本已经弹过系统确认或装失败了，不再自动重试。 */
+    fun asked(context: Context, version: Long) = prefs(context).getLong("asked", 0) == version
+
+    fun markAsked(context: Context, version: Long) = prefs(context).edit().putLong("asked", version).apply()
+
+    /** 应用自己的弹窗每个版本最多一次。 */
     fun prompted(context: Context, version: Long) = prefs(context).getLong("prompted", 0) == version
 
     fun markPrompted(context: Context, version: Long) = prefs(context).edit().putLong("prompted", version).apply()
@@ -75,6 +80,7 @@ class InstallReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 val confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
                 if (AutoUpdate.visible && confirm != null) {
+                    Install.markAsked(context, version)
                     context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 } else {
                     Install.markNeedsUser(context, version)
@@ -84,6 +90,7 @@ class InstallReceiver : BroadcastReceiver() {
             }
             else -> {
                 Install.markNeedsUser(context, version)
+                if (AutoUpdate.visible) Install.markAsked(context, version)
                 Diagnostics.record("系统安装", intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty())
             }
         }

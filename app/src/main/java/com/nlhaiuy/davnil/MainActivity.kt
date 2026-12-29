@@ -3,6 +3,7 @@ package com.nlhaiuy.davnil
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -18,7 +19,20 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) receiveShare(intent)
+        announceUpdate()
         setContent { DavnilApp() }
+    }
+
+    /** 版本变了就说一声，让人知道自动更新确实装上了。 */
+    private fun announceUpdate() {
+        val info = packageManager.getPackageInfo(packageName, 0)
+        val prefs = getSharedPreferences("update", MODE_PRIVATE)
+        val seen = prefs.getLong("seen", 0)
+        if (seen == info.longVersionCode) return
+        prefs.edit().putLong("seen", info.longVersionCode).apply()
+        if (seen > 0 || info.firstInstallTime != info.lastUpdateTime) {
+            Toast.makeText(this, "已更新到版本 ${info.longVersionCode}", Toast.LENGTH_LONG).show()
+        }
     }
 
     override fun onStart() {

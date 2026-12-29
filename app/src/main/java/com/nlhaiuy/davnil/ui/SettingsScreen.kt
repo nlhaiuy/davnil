@@ -257,7 +257,7 @@ fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> U
                 }
                 ListItem(
                     headlineContent = { Text("自动更新") },
-                    supportingContent = { Text("离开应用后自动安装，不打断播放和传输") },
+                    supportingContent = { Text("发现新版本就下载安装；用流量时先问一次") },
                     trailingContent = { Switch(auto, { toggle(it) }) },
                     modifier = Modifier.clickable { toggle(!auto) },
                 )

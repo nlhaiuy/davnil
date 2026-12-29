@@ -1,5 +1,6 @@
 package com.nlhaiuy.davnil.ui
 
+import com.nlhaiuy.davnil.update.AutoUpdate
 import com.nlhaiuy.davnil.data.Offline
 import com.nlhaiuy.davnil.player.FolderPreferences
 import com.nlhaiuy.davnil.data.Place
@@ -136,6 +137,11 @@ private fun PlayerContent(
     var locked by remember { mutableStateOf(false) }
     var lockHint by remember { mutableStateOf(false) }
     // 上次看到的位置；大于 0 时提示可从头播放
+    // 看视频时不自动安装更新
+    DisposableEffect(Unit) {
+        AutoUpdate.watching = true
+        onDispose { AutoUpdate.watching = false }
+    }
     var resumedFrom by remember { mutableStateOf(model.position(key.url)) }
     var siblings by remember { mutableStateOf(model.cached(key.directory).orEmpty()) }
     val videos = remember(siblings) { siblings.sortedFor(model.sortBy).filter { it.isVideo } }
