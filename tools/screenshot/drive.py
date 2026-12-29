@@ -471,6 +471,36 @@ def open_auto_update():
         time.sleep(1)
 
 
+@section("category")
+def _():
+    files_root()
+    tap("分类", last=True)
+    time.sleep(8)
+    shot("54-categories")
+    tap("图片")
+    time.sleep(4)
+    shot("55-category-images")
+    tap("IMG_20261201_0930.jpg")
+    time.sleep(3)
+    shot("56-category-photo")
+    key("KEYCODE_BACK")
+    key("KEYCODE_BACK")
+    tap("视频")
+    time.sleep(4)
+    shot("57-category-videos")
+    key("KEYCODE_BACK")
+    tap("音乐")
+    shot("58-category-music")
+    key("KEYCODE_BACK")
+    tap("压缩包")
+    shot("58-category-archives")
+    key("KEYCODE_BACK")
+    tap("文档")
+    shot("59-category-documents")
+    tap("打开所在文件夹")
+    shot("59-category-jump")
+
+
 @section("foreground-check")
 def _():
     restart()
@@ -489,6 +519,43 @@ def _():
         raise RuntimeError("点过以后再说的版本不应该马上再弹")
 
 
+@section("session-first-update")
+def _():
+    """没有 Shizuku：第一次要在系统里允许安装。"""
+    publish(90001)
+    open_auto_update()
+    tap("检查更新")
+    time.sleep(4)
+    tap("更新", last=True)
+    time.sleep(8)
+    shot("60-system-prompt")
+    for step in range(8):
+        if f"versionCode=90001 " in shell(f"dumpsys package {PACKAGE}"):
+            break
+        if tap_any("Allow from this source", timeout=3):
+            shot(f"61-allow-{step}")
+            key("KEYCODE_BACK", 4)
+        elif tap_any("Settings", "Update", "Install", timeout=3):
+            time.sleep(4)
+        shot(f"62-step-{step}")
+    wait_version(90001, 60)
+
+
+@section("session-background-update")
+def _():
+    """允许过一次之后，离开应用就静默装好。"""
+    publish(90002)
+    restart()
+    time.sleep(4)
+    if any("发现新版本" in t for t in texts()):
+        raise RuntimeError("能自动安装时不应该弹窗")
+    key("KEYCODE_HOME", 20)
+    shell(f"cmd jobscheduler run -f {PACKAGE} 3")
+    wait_version(90002)
+    time.sleep(5)
+    shot("63-after-silent")
+
+
 @section("shizuku-start")
 def _():
     shell("am start -n moe.shizuku.privileged.api/moe.shizuku.manager.MainActivity")
@@ -501,37 +568,29 @@ def _():
 
 @section("shizuku-authorize")
 def _():
-    open_auto_update()
-    tap("自动更新")
+    """在 Shizuku 应用里授权。"""
+    shell("am force-stop moe.shizuku.privileged.api")
+    shell("am start -n moe.shizuku.privileged.api/moe.shizuku.manager.MainActivity")
+    time.sleep(5)
+    shot("49-shizuku-home")
+    if not tap_any("Authorized", "authorized", timeout=8):
+        raise RuntimeError("Shizuku 里找不到授权应用入口")
     time.sleep(3)
-    shot("49-permission")
-    tap("Allow all the time")
-    time.sleep(2)
-    shot("50-auto-on")
-
-
-@section("shizuku-manual-update")
-def _():
-    publish(90001)
-    open_auto_update()
-    tap("检查更新")
-    time.sleep(4)
-    shot("51-update-dialog")
-    tap("更新", last=True)
-    wait_version(90001)
-    time.sleep(8)
-    shot("52-relaunched")
-    if PACKAGE not in shell("dumpsys activity activities | grep topResumedActivity"):
-        raise RuntimeError("装完没有自动重新打开")
+    shot("49-shizuku-apps")
+    tap("davnil")
+    time.sleep(3)
+    shot("50-shizuku-granted")
 
 
 @section("shizuku-background-update")
 def _():
-    publish(90002)
+    # 收回系统安装权限，这次只能靠 Shizuku
+    shell(f"appops set {PACKAGE} REQUEST_INSTALL_PACKAGES deny")
+    publish(90003)
     restart()
     key("KEYCODE_HOME", 20)
     shell(f"cmd jobscheduler run -f {PACKAGE} 3")
-    wait_version(90002)
+    wait_version(90003)
     time.sleep(5)
     if PACKAGE in shell("dumpsys activity activities | grep topResumedActivity"):
         raise RuntimeError("后台更新不应该把应用弹到前台")
