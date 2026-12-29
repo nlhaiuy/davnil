@@ -1,5 +1,13 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+
 package com.nlhaiuy.davnil.ui
 
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import com.nlhaiuy.davnil.R
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.ui.graphics.Color
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -60,25 +68,19 @@ fun TransferScreen(onOpenOffline: () -> Unit) {
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("传输") },
-                actions = {
-                    TextButton(onOpenOffline) { Text("离线文件") }
-                    if (items.any { it.status == Status.FAILED }) {
-                        TextButton(transfers::retryFailed) { Text("全部重试") }
-                    }
-                    if (items.any { it.status == Status.DONE }) {
-                        TextButton(transfers::clearFinished) { Text("清除已完成") }
-                    }
-                },
-            )
+    val running = items.count { it.status != Status.DONE }
+    PageScaffold(
+        "传输",
+        subtitle = if (running > 0) "$running 项未完成" else null,
+        actions = {
+            TextButton(onOpenOffline) { Text("离线文件") }
+            if (items.any { it.status == Status.FAILED }) TextButton(transfers::retryFailed) { Text("全部重试") }
+            if (items.any { it.status == Status.DONE }) TextButton(transfers::clearFinished) { Text("清除已完成") }
         },
-    ) { padding ->
-        Box(Modifier.padding(padding).fillMaxSize()) {
+    ) { page ->
+        Box(page) {
             waiting?.let { Text(it, Modifier.align(Alignment.BottomCenter).padding(16.dp)) }
-            if (items.isEmpty()) Text("没有传输任务", Modifier.align(Alignment.Center))
+            if (items.isEmpty()) EmptyState(R.drawable.ic_transfer, "没有传输任务", hint = "上传和下载的进度会显示在这里")
             LazyColumn(Modifier.fillMaxSize()) {
                 val (done, active) = items.asReversed().partition { it.status == Status.DONE }
                 if (active.isNotEmpty()) item(key = "active") { Header("进行中（${active.size}）") }
@@ -126,7 +128,16 @@ private fun TransferRow(item: Transfer, transfers: Transfers, shape: Modifier) {
     ListItem(
         modifier = shape.clickable(enabled = openable) { openFile(context, item) },
         colors = groupColors(),
-        headlineContent = { Text(item.name) },
+        headlineContent = { Text(item.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        leadingContent = {
+            TypeBadge(
+                when {
+                    item.status == Status.DONE -> R.drawable.ic_check
+                    item.upload -> R.drawable.ic_transfer
+                    else -> R.drawable.ic_download
+                },
+            )
+        },
         supportingContent = {
             androidx.compose.foundation.layout.Column {
                 Text(
@@ -143,9 +154,11 @@ private fun TransferRow(item: Transfer, transfers: Transfers, shape: Modifier) {
         },
         trailingContent = {
             Row {
-                if (item.status == Status.FAILED) TextButton({ transfers.retry(item.id) }) { Text("重试") }
-                TextButton({ transfers.remove(item.id) }) {
-                    Text(if (item.status == Status.DONE) "移除" else "取消")
+                if (item.status == Status.FAILED) IconButton({ transfers.retry(item.id) }) {
+                    Icon(painterResource(R.drawable.ic_repeat), "重试")
+                }
+                IconButton({ transfers.remove(item.id) }) {
+                    Icon(painterResource(R.drawable.ic_close), if (item.status == Status.DONE) "移除" else "取消")
                 }
             }
         },

@@ -1,5 +1,20 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+
 package com.nlhaiuy.davnil.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.Surface
+import androidx.compose.material3.FloatingActionButtonMenu
+import androidx.compose.material3.FloatingActionButtonMenuItem
+import androidx.compose.material3.ToggleFloatingActionButton
+import androidx.compose.material3.ToggleFloatingActionButtonDefaults
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.ListItemDefaults
@@ -33,13 +48,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.Button
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -241,7 +253,15 @@ fun rememberFileActions(
         }
     }
     busy?.let {
-        AlertDialog(onDismissRequest = {}, confirmButton = {}, text = { Text("正在$it…") })
+        AlertDialog(
+            onDismissRequest = {}, confirmButton = {},
+            text = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Loading()
+                    Text("正在$it…", Modifier.padding(start = 16.dp))
+                }
+            },
+        )
     }
 
     return FileActions(
@@ -403,7 +423,7 @@ private fun FolderPicker(
             TextButton({ creating = true }, enabled = folders != null) { Text("新建文件夹") }
         }
         error?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
-        if (folders == null && error == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (folders == null && error == null) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
         LazyColumn(Modifier.height(320.dp)) {
             items(folders.orEmpty().filter { it.url !in selectedUrls }, key = { it.url }) { folder ->
                 ListItem(
@@ -437,20 +457,37 @@ private fun FolderPicker(
     }
 }
 
+/** 右下角的新建和上传按钮，点开是一组大按钮。 */
 @Composable
-fun NewMenu(actions: FileActions, onRestore: (() -> Unit)? = null) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton({ open = true }) { Icon(painterResource(R.drawable.ic_add), "新建或上传") }
-        DropdownMenu(open, { open = false }) {
-            DropdownMenuItem(text = { Text("新建文件夹") }, onClick = { open = false; actions.newFolder() })
-            DropdownMenuItem(text = { Text("上传照片和视频") }, onClick = { open = false; actions.uploadMedia() })
-            DropdownMenuItem(text = { Text("上传文件") }, onClick = { open = false; actions.upload() })
-            DropdownMenuItem(text = { Text("上传文件夹") }, onClick = { open = false; actions.uploadTree() })
-            if (onRestore != null) {
-                DropdownMenuItem(text = { Text("找回删除的文件") }, onClick = { open = false; onRestore() })
+fun NewFab(actions: FileActions, onRestore: (() -> Unit)? = null) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    BackHandler(open) { open = false }
+    FloatingActionButtonMenu(
+        expanded = open,
+        modifier = Modifier.offset(x = 16.dp, y = 16.dp),
+        button = {
+            ToggleFloatingActionButton(checked = open, onCheckedChange = { open = it }) {
+                val icon by remember { derivedStateOf { if (checkedProgress > 0.5f) R.drawable.ic_close else R.drawable.ic_add } }
+                Icon(
+                    painterResource(icon), "新建或上传",
+                    with(ToggleFloatingActionButtonDefaults) { Modifier.animateIcon({ checkedProgress }) },
+                )
             }
+        },
+    ) {
+        @Composable
+        fun item(icon: Int, label: String, run: () -> Unit) {
+            FloatingActionButtonMenuItem(
+                onClick = { open = false; run() },
+                text = { Text(label) },
+                icon = { Icon(painterResource(icon), null) },
+            )
         }
+        if (onRestore != null) item(R.drawable.ic_repeat, "找回删除的文件", onRestore)
+        item(R.drawable.ic_folder, "新建文件夹", actions.newFolder)
+        item(R.drawable.ic_image, "上传照片和视频", actions.uploadMedia)
+        item(R.drawable.ic_file, "上传文件", actions.upload)
+        item(R.drawable.ic_move, "上传文件夹", actions.uploadTree)
     }
 }
 
@@ -469,58 +506,68 @@ fun SelectionTopBar(count: Int, onSelectAll: () -> Unit, onClose: () -> Unit, mo
     )
 }
 
+/** 多选操作：浮在列表上方的圆角工具栏。 */
 @Composable
 fun SelectionBottomBar(selected: List<DavEntry>, actions: FileActions) {
-    BottomAppBar {
-        val row: RowScope = this
-        @Composable
-        fun action(icon: Int, label: String, enabled: Boolean = selected.isNotEmpty(), run: () -> Unit) {
-            Column(
-                with(row) { Modifier.weight(1f) }.clickable(enabled = enabled, onClick = run).padding(vertical = 8.dp)
-                    .alpha(if (enabled) 1f else 0.38f),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Icon(painterResource(icon), contentDescription = null)
-                Text(label, style = MaterialTheme.typography.labelSmall)
+    Surface(
+        shape = RoundedCornerShape(32.dp),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        shadowElevation = 6.dp,
+        modifier = Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+            val row: RowScope = this
+            @Composable
+            fun action(icon: Int, label: String, enabled: Boolean = selected.isNotEmpty(), run: () -> Unit) {
+                Column(
+                    with(row) { Modifier.weight(1f) }.clip(RoundedCornerShape(24.dp))
+                        .clickable(enabled = enabled, onClick = run).padding(vertical = 8.dp)
+                        .alpha(if (enabled) 1f else 0.38f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icon(painterResource(icon), contentDescription = null)
+                    Text(label, style = MaterialTheme.typography.labelSmall)
+                }
             }
+            action(R.drawable.ic_download, "下载") { actions.download(selected) }
+            action(R.drawable.ic_check, "离线") { actions.saveOffline(selected) }
+            action(R.drawable.ic_move, "移动") { actions.move(selected) }
+            action(R.drawable.ic_copy, "复制") { actions.copy(selected) }
+            action(R.drawable.ic_edit, "重命名", selected.size == 1) { actions.rename(selected[0]) }
+            action(R.drawable.ic_delete, "删除") { actions.delete(selected) }
         }
-        action(R.drawable.ic_download, "下载") { actions.download(selected) }
-        action(R.drawable.ic_check, "离线") { actions.saveOffline(selected) }
-        action(R.drawable.ic_move, "移动") { actions.move(selected) }
-        action(R.drawable.ic_copy, "复制") { actions.copy(selected) }
-        action(R.drawable.ic_edit, "重命名", selected.size == 1) { actions.rename(selected[0]) }
-        action(R.drawable.ic_delete, "删除") { actions.delete(selected) }
     }
 }
 
-/** 单个项目的"⋮"菜单。 */
+/** 单个项目的"⋮"按钮，点开底部面板。 */
 @Composable
 fun EntryMenu(entry: DavEntry, actions: FileActions, favorite: Boolean, onFavorite: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    Box {
-        IconButton({ open = true }) { Icon(painterResource(R.drawable.ic_more), "更多操作") }
-        DropdownMenu(open, { open = false }) {
-            @Composable
-            fun item(label: String, run: () -> Unit) {
-                DropdownMenuItem(text = { Text(label) }, onClick = { open = false; run() })
-            }
-            if (entry.isDirectory) item(if (favorite) "取消收藏" else "收藏", onFavorite)
-            if (entry.isDirectory) item("播放全部（含子文件夹）") { actions.playAll(entry) }
-            if (entry.isAudio) {
-                item("下一首播放") { actions.playNext(entry) }
-                item("加入队列") { actions.enqueue(entry) }
-            }
-            item("下载") { actions.download(listOf(entry)) }
-            if (!entry.isDirectory && Offline.file(context, entry.url) != null) {
-                item("移除离线") { actions.removeOffline(entry) }
-            } else {
-                item("离线保存") { actions.saveOffline(listOf(entry)) }
-            }
-            item("移动") { actions.move(listOf(entry)) }
-            item("复制") { actions.copy(listOf(entry)) }
-            item("重命名") { actions.rename(entry) }
-            item("删除") { actions.delete(listOf(entry)) }
+    IconButton({ open = true }) { Icon(painterResource(R.drawable.ic_more), "更多操作") }
+    if (!open) return
+    val list = buildList {
+        fun item(icon: Int, label: String, danger: Boolean = false, run: () -> Unit) {
+            add(SheetAction(icon, label, danger, run = run))
         }
+        if (entry.isDirectory) {
+            item(if (favorite) R.drawable.ic_star else R.drawable.ic_star_outline, if (favorite) "取消收藏" else "收藏", run = onFavorite)
+            item(R.drawable.ic_play, "播放全部（含子文件夹）") { actions.playAll(entry) }
+        }
+        if (entry.isAudio) {
+            item(R.drawable.ic_next, "下一首播放") { actions.playNext(entry) }
+            item(R.drawable.ic_queue, "加入队列") { actions.enqueue(entry) }
+        }
+        item(R.drawable.ic_download, "下载") { actions.download(listOf(entry)) }
+        if (!entry.isDirectory && Offline.file(context, entry.url) != null) {
+            item(R.drawable.ic_close, "移除离线") { actions.removeOffline(entry) }
+        } else {
+            item(R.drawable.ic_check, "离线保存") { actions.saveOffline(listOf(entry)) }
+        }
+        item(R.drawable.ic_move, "移动") { actions.move(listOf(entry)) }
+        item(R.drawable.ic_copy, "复制") { actions.copy(listOf(entry)) }
+        item(R.drawable.ic_edit, "重命名") { actions.rename(entry) }
+        item(R.drawable.ic_delete, "删除", danger = true) { actions.delete(listOf(entry)) }
     }
+    ActionSheet(entry.name, { open = false }, list)
 }

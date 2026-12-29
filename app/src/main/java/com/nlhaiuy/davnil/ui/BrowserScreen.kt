@@ -1,5 +1,9 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+
 package com.nlhaiuy.davnil.ui
 
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TextFieldDefaults
@@ -7,7 +11,6 @@ import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.runtime.produceState
@@ -53,10 +56,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
@@ -306,60 +307,7 @@ fun BrowserScreen(
                 actions = {
                     if (query == null) {
                         IconButton({ query = "" }) { Icon(painterResource(R.drawable.ic_search), "搜索") }
-                        NewMenu(
-                            actions,
-                            onRestore = if (client.isInfiniCloud) {
-                                { onOpen(RestoreList(key.directory, key.title)) }
-                            } else null,
-                        )
-                        Box {
-                            IconButton({ viewMenu = true }) { Icon(painterResource(R.drawable.ic_more), "视图和排序") }
-                            DropdownMenu(viewMenu, { viewMenu = false }) {
-                                DropdownMenuItem(
-                                    text = { Text(if (grid) "列表视图" else "网格视图") },
-                                    leadingIcon = {
-                                        Icon(painterResource(if (grid) R.drawable.ic_list else R.drawable.ic_grid), null)
-                                    },
-                                    onClick = {
-                                        grid = !grid
-                                        model.gridView = grid
-                                        viewMenu = false
-                                    },
-                                )
-                                if (canGoBack) {
-                                    val starred = favorites.any { it.url == key.directory }
-                                    DropdownMenuItem(
-                                        text = { Text(if (starred) "取消收藏" else "收藏此文件夹") },
-                                        leadingIcon = {
-                                            Icon(
-                                                painterResource(
-                                                    if (starred) R.drawable.ic_star else R.drawable.ic_star_outline
-                                                ),
-                                                null,
-                                            )
-                                        },
-                                        onClick = {
-                                            toggleFavorite(key.directory, key.title)
-                                            viewMenu = false
-                                        },
-                                    )
-                                }
-                                HorizontalDivider()
-                                for (option in SortBy.entries) {
-                                    DropdownMenuItem(
-                                        text = { Text(option.label) },
-                                        leadingIcon = {
-                                            if (sort == option) Icon(painterResource(R.drawable.ic_check), "当前排序")
-                                        },
-                                        onClick = {
-                                            sort = option
-                                            model.sortBy = option
-                                            viewMenu = false
-                                        },
-                                    )
-                                }
-                            }
-                        }
+                        IconButton({ viewMenu = true }) { Icon(painterResource(R.drawable.ic_sort), "视图和排序") }
                     }
                 },
                 )
@@ -390,7 +338,7 @@ fun BrowserScreen(
             )
             PathBar(client, key.directory, onJump)
             if (!query.isNullOrBlank() && selection.isEmpty()) {
-                if (searching) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (searching) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                 else if (deep == null) TextButton({ searching = true }, Modifier.padding(start = 8.dp)) {
                     Text("同时搜索子文件夹")
                 }
@@ -420,6 +368,14 @@ fun BrowserScreen(
             }
         },
         bottomBar = { if (selection.isNotEmpty()) SelectionBottomBar(selected, actions) },
+        floatingActionButton = {
+            if (selection.isEmpty() && query == null) NewFab(
+                actions,
+                onRestore = if (client.isInfiniCloud) {
+                    { onOpen(RestoreList(key.directory, key.title)) }
+                } else null,
+            )
+        },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         PullToRefreshBox(
@@ -445,7 +401,7 @@ fun BrowserScreen(
                     columns = GridCells.Adaptive(112.dp),
                     state = gridState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(4.dp),
+                    contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 88.dp),
                 ) {
                     gridItems(list, key = { it.url }) { entry ->
                         val progress = remember(entry.url, resumes) {
@@ -499,7 +455,7 @@ fun BrowserScreen(
             } else {
                 val groups = list.partition { it.isDirectory }.toList().filter { it.isNotEmpty() }
                 LazyColumn(
-                    Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(vertical = 4.dp),
+                    Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = 88.dp),
                 ) {
                   groups.forEachIndexed { number, group ->
                     if (number > 0) item(key = "gap") { Box(Modifier.height(10.dp)) }
@@ -540,8 +496,38 @@ fun BrowserScreen(
                   }
                 }
             }
-            if (list != null && list.isEmpty()) Box(Modifier.align(Alignment.Center)) { Text(if (query == null) "空文件夹" else "没有匹配项") }
+            if (list != null && list.isEmpty()) {
+                if (query == null) EmptyState(R.drawable.ic_folder, "空文件夹", hint = "点右下角上传或新建")
+                else EmptyState(R.drawable.ic_search, "没有匹配项")
+            }
         }
+    }
+
+    if (viewMenu) ActionSheet(
+        "视图和排序", { viewMenu = false },
+        buildList {
+            for (option in SortBy.entries) add(SheetAction(R.drawable.ic_sort, option.label, selected = sort == option) {
+                sort = option
+                model.sortBy = option
+            })
+            if (canGoBack) {
+                val starred = favorites.any { it.url == key.directory }
+                add(SheetAction(
+                    if (starred) R.drawable.ic_star else R.drawable.ic_star_outline,
+                    if (starred) "取消收藏" else "收藏此文件夹",
+                ) { toggleFavorite(key.directory, key.title) })
+            }
+        },
+    ) {
+        Segmented(
+            listOf("列表视图", "网格视图"), if (grid) 1 else 0,
+            {
+                grid = it == 1
+                model.gridView = grid
+                viewMenu = false
+            },
+            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+        )
     }
 
     opening?.let { job ->

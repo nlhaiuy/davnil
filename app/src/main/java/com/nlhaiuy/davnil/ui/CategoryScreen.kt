@@ -1,5 +1,10 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+
 package com.nlhaiuy.davnil.ui
 
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import android.net.ConnectivityManager
@@ -19,12 +24,9 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -83,22 +85,16 @@ fun CategoriesScreen(model: AppModel, client: WebDavClient, onOpen: (Category) -
     val context = LocalContext.current
     val state by model.categories.collectAsStateWithLifecycle()
     LaunchedEffect(client) { model.scanCategories(client, force = false) }
-    Scaffold(
-        topBar = {
-            Column {
-                TopAppBar(
-                    title = { Text("分类") },
-                    actions = {
-                        TextButton({ model.scanCategories(client, force = true) }, enabled = !state.scanning) {
-                            Text("重新扫描")
-                        }
-                    },
-                )
-                if (state.scanning) LinearProgressIndicator(Modifier.fillMaxWidth())
+    PageScaffold(
+        "分类",
+        actions = {
+            IconButton({ model.scanCategories(client, force = true) }, enabled = !state.scanning) {
+                Icon(painterResource(R.drawable.ic_repeat), "重新扫描")
             }
         },
-    ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
+    ) { page ->
+        Column(page) {
+            if (state.scanning) LinearWavyProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
             val status = state.error ?: when {
                 state.scanning -> "正在扫描，已读取 ${state.folders} 个文件夹"
                 state.scannedAt > 0 -> listOfNotNull(
@@ -121,11 +117,15 @@ fun CategoriesScreen(model: AppModel, client: WebDavClient, onOpen: (Category) -
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(Category.entries, key = { it.name }) { category ->
+                items(
+                    Category.entries, key = { it.name },
+                    // 最后一个落单时占满一行
+                    span = { GridItemSpan(if (it == Category.entries.last()) maxLineSpan else 1) },
+                ) { category ->
                     val files = remember(state.files) { state.files.filter(category::matches) }
                     Surface(
                         shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceBright,
-                        modifier = Modifier.clip(RoundedCornerShape(20.dp)).clickable { onOpen(category) },
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable { onOpen(category) },
                     ) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             TypeBadge(icon(category))
@@ -206,32 +206,17 @@ fun CategoryScreen(
                     title = { Text(category.label) },
                     navigationIcon = { IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), "返回") } },
                     actions = {
-                        Box {
-                            IconButton({ menu = true }) { Icon(painterResource(R.drawable.ic_sort), "排序") }
-                            DropdownMenu(menu, { menu = false }) {
-                                for (option in SortBy.entries) DropdownMenuItem(
-                                    text = { Text(option.label) },
-                                    leadingIcon = {
-                                        if (sort == option) Icon(painterResource(R.drawable.ic_check), "当前排序")
-                                    },
-                                    onClick = {
-                                        sort = option
-                                        model.sortBy = option
-                                        menu = false
-                                    },
-                                )
-                            }
-                        }
+                        IconButton({ menu = true }) { Icon(painterResource(R.drawable.ic_sort), "排序") }
                     },
                 )
-                if (state.scanning) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (state.scanning) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             if (files.isEmpty()) {
-                Text(if (state.scanning) "扫描中…" else "没有${category.label}", Modifier.align(Alignment.Center))
+                EmptyState(icon(category), if (state.scanning) "扫描中…" else "没有${category.label}")
             } else if (category == Category.IMAGE || category == Category.VIDEO) {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(112.dp), modifier = Modifier.fillMaxSize(),
@@ -282,6 +267,16 @@ fun CategoryScreen(
             }
         }
     }
+
+    if (menu) ActionSheet(
+        "排序", { menu = false },
+        SortBy.entries.map { option ->
+            SheetAction(R.drawable.ic_sort, option.label, selected = sort == option) {
+                sort = option
+                model.sortBy = option
+            }
+        },
+    )
 
     opening?.let { job ->
         AlertDialog(

@@ -1,5 +1,8 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+
 package com.nlhaiuy.davnil.ui
 
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.foundation.lazy.itemsIndexed
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -86,18 +89,10 @@ fun OfflineScreen(onOpen: (NavKey) -> Unit, onBack: () -> Unit) {
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("离线文件") },
-                navigationIcon = { IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), "返回") } },
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { padding ->
-        Box(Modifier.padding(padding).fillMaxSize()) {
+    PageScaffold("离线文件", onBack = onBack, snackbar = snackbar) { page ->
+        Box(page) {
             if (items.isEmpty() && unknown.isEmpty()) {
-                Text("还没有离线文件", Modifier.align(Alignment.Center))
+                EmptyState(R.drawable.ic_download, "还没有离线文件", hint = "在文件菜单里选“离线保存”")
             }
             LazyColumn(Modifier.fillMaxSize()) {
                 if (items.isNotEmpty()) item {

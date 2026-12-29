@@ -1,5 +1,12 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+
 package com.nlhaiuy.davnil.ui
 
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.ui.res.painterResource
+import com.nlhaiuy.davnil.R
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.semantics.Role
@@ -91,31 +98,33 @@ fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> U
 
     val theme by model.theme.collectAsStateWithLifecycle()
 
-    Scaffold(topBar = { TopAppBar(title = { Text("设置") }) }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
+    PageScaffold("设置") { page ->
+        Column(page.verticalScroll(rememberScrollState())) {
             Section("账户")
             Group {
                 ListItem(
                     headlineContent = { Text(client.account.user) },
+                    leadingContent = { SettingIcon(R.drawable.ic_lock) },
                     supportingContent = { Text(client.account.url) },
                     trailingContent = { TextButton({ confirmLogout = true }) { Text("退出登录") } },
                 )
                 if (client.isInfiniCloud) CapacityItem(client)
                 if (client.isInfiniCloud) ListItem(
                     headlineContent = { Text("网页版账户") },
+                    leadingContent = { SettingIcon(R.drawable.ic_info) },
                     supportingContent = { Text("免费账户两年不登录网页版会被删除") },
                     modifier = Modifier.clickable { openMyPage(context) },
                 )
             }
             Section("外观与浏览")
             Group {
-                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (mode in ThemeMode.entries) {
-                        FilterChip(theme == mode, { model.setTheme(mode) }, { Text(mode.label) })
-                    }
-                }
+                Segmented(
+                    ThemeMode.entries.map { it.label }, theme.ordinal, { model.setTheme(ThemeMode.entries[it]) },
+                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
                 ListItem(
                     headlineContent = { Text("移动网络下加载缩略图") },
+                    leadingContent = { SettingIcon(R.drawable.ic_image) },
                     trailingContent = { Switch(metered, null) },
                     modifier = Modifier.toggleable(metered, role = Role.Switch) {
                         metered = it
@@ -128,22 +137,30 @@ fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> U
                 var videoWarning by remember { mutableStateOf(model.meteredVideoWarning) }
                 ListItem(
                     headlineContent = { Text("用流量播放视频前提醒") },
+                    leadingContent = { SettingIcon(R.drawable.ic_video) },
                     trailingContent = { Switch(videoWarning, null) },
                     modifier = Modifier.toggleable(videoWarning, role = Role.Switch) {
                         videoWarning = it
                         model.meteredVideoWarning = it
                     },
                 )
-                Stepper("字幕字号", "${(scale * 100).roundToInt()}%") { step ->
-                    style.scale += step * 0.1f
+                SliderItem(
+                    R.drawable.ic_subtitles, "字幕字号", "${(scale * 100).roundToInt()}%",
+                    value = scale, range = 0.5f..2.5f, steps = 19,
+                ) {
+                    style.scale = (it * 10).roundToInt() / 10f
                     scale = style.scale
                 }
-                Stepper("字幕高度", if (position == 100) "最底部" else "上移 ${100 - position}%") { step ->
-                    style.position -= step * 5
+                SliderItem(
+                    R.drawable.ic_subtitles, "字幕高度", if (position == 100) "最底部" else "上移 ${100 - position}%",
+                    value = (100 - position).toFloat(), range = 0f..50f, steps = 9,
+                ) {
+                    style.position = 100 - (it / 5).roundToInt() * 5
                     position = style.position
                 }
                 ListItem(
                     headlineContent = { Text("歌曲缓存") },
+                    leadingContent = { SettingIcon(R.drawable.ic_music) },
                     supportingContent = {
                         Text(if (audioSize < 0) "计算中…" else "已用 ${Formatter.formatShortFileSize(context, audioSize)}")
                     },
@@ -158,14 +175,16 @@ fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> U
                         }, enabled = audioSize > 0) { Text("清除") }
                     },
                 )
-                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (limit in AudioCache.LIMITS) {
-                        FilterChip(audioLimit == limit, {
-                            AudioCache.setLimitMb(context, limit)
-                            audioLimit = limit
-                        }, { Text(if (limit < 1024) "$limit MB" else "${limit / 1024} GB") })
-                    }
-                }
+                Segmented(
+                    AudioCache.LIMITS.map { if (it < 1024) "$it MB" else "${it / 1024} GB" },
+                    AudioCache.LIMITS.indexOf(audioLimit),
+                    {
+                        val limit = AudioCache.LIMITS[it]
+                        AudioCache.setLimitMb(context, limit)
+                        audioLimit = limit
+                    },
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
                 Text(
                     "缓存上限在应用下次启动后生效", style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
@@ -175,6 +194,7 @@ fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> U
             Group {
                 ListItem(
                     headlineContent = { Text("仅在 Wi-Fi 下上传下载") },
+                    leadingContent = { SettingIcon(R.drawable.ic_transfer) },
                     trailingContent = { Switch(wifiOnly, null) },
                     modifier = Modifier.toggleable(wifiOnly, role = Role.Switch) {
                         wifiOnly = it
@@ -183,6 +203,7 @@ fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> U
                 )
                 ListItem(
                     headlineContent = { Text("离线文件") },
+                    leadingContent = { SettingIcon(R.drawable.ic_download) },
                     modifier = Modifier.clickable(onClick = onOpenOffline),
                     supportingContent = {
                         Text(if (offlineSize < 0) "计算中…" else "已用 ${Formatter.formatShortFileSize(context, offlineSize)}")
@@ -193,6 +214,7 @@ fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> U
                 )
                 ListItem(
                     headlineContent = { Text("缓存") },
+                    leadingContent = { SettingIcon(R.drawable.ic_file) },
                     supportingContent = { Text(if (cache < 0) "计算中…" else Formatter.formatShortFileSize(context, cache)) },
                     trailingContent = {
                         TextButton({
@@ -209,6 +231,7 @@ fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> U
             Group {
                 ListItem(
                     headlineContent = { Text("应用锁") },
+                    leadingContent = { SettingIcon(R.drawable.ic_unlock) },
                     supportingContent = {
                         Text(if (secure) "离开超过 30 秒后需要指纹或锁屏密码" else "请先在系统里设置锁屏密码")
                     },
@@ -220,6 +243,7 @@ fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> U
                 )
                 ListItem(
                     headlineContent = { Text("后台运行") },
+                    leadingContent = { SettingIcon(R.drawable.ic_play) },
                     supportingContent = { Text("息屏后音乐或传输中断时，在这里允许后台运行并关闭电池限制") },
                     modifier = Modifier.clickable {
                         context.startActivity(
@@ -235,6 +259,7 @@ fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> U
             Group {
                 ListItem(
                     headlineContent = { Text("检查更新") },
+                    leadingContent = { SettingIcon(R.drawable.ic_info) },
                     supportingContent = { Text(updateStatus) },
                     modifier = Modifier.clickable {
                         updateStatus = "检查中…"
@@ -257,17 +282,20 @@ fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> U
                 }
                 ListItem(
                     headlineContent = { Text("自动更新") },
+                    leadingContent = { SettingIcon(R.drawable.ic_repeat) },
                     supportingContent = { Text("发现新版本就下载安装；用流量时先问一次") },
                     trailingContent = { Switch(auto, { toggle(it) }) },
                     modifier = Modifier.clickable { toggle(!auto) },
                 )
                 ListItem(
                     headlineContent = { Text("服务器检测") },
+                    leadingContent = { SettingIcon(R.drawable.ic_search) },
                     supportingContent = { Text("只读，查看服务器支持哪些功能") },
                     modifier = Modifier.clickable { checking = true },
                 )
                 ListItem(
                     headlineContent = { Text("错误日志") },
+                    leadingContent = { SettingIcon(R.drawable.ic_file) },
                     supportingContent = { Text("闪退或出错后，在这里复制内容") },
                     modifier = Modifier.clickable { log = Diagnostics.read() },
                 )
@@ -333,15 +361,25 @@ private fun Section(title: String) {
 }
 
 @Composable
-private fun Stepper(title: String, value: String, onStep: (Int) -> Unit) {
+private fun SettingIcon(icon: Int) {
+    Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.primary)
+}
+
+/** 拖动调节的设置项，松手前就看得到数值。 */
+@Composable
+private fun SliderItem(
+    icon: Int,
+    title: String,
+    value_: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    onChange: (Float) -> Unit,
+) {
     ListItem(
         headlineContent = { Text(title) },
-        supportingContent = { Text(value) },
-        trailingContent = {
-            Row {
-                TextButton({ onStep(-1) }) { Text("－") }
-                TextButton({ onStep(1) }) { Text("＋") }
-            }
-        },
+        leadingContent = { SettingIcon(icon) },
+        trailingContent = { Text(value_) },
+        supportingContent = { Slider(value, onChange, valueRange = range, steps = steps) },
     )
 }
