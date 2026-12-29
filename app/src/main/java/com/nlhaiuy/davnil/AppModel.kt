@@ -312,6 +312,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun removeFromCache(directory: String, url: String) {
+        // 在分类里删掉的文件，汇总里也要去掉
+        val files = _categories.value.files
+        if (files.any { it.url == url }) {
+            _categories.value = _categories.value.copy(files = files.filterNot { it.url == url })
+            disk.save("category:all", _categories.value.files)
+        }
         cached(directory)?.let { list ->
             val remaining = list.filterNot { it.url == url }
             listings[directory] = remaining
