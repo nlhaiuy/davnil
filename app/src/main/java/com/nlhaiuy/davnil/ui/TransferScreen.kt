@@ -155,7 +155,7 @@ private fun TransferRow(item: Transfer, transfers: Transfers, shape: Modifier) {
         trailingContent = {
             Row {
                 if (item.status == Status.FAILED) IconButton({ transfers.retry(item.id) }) {
-                    Icon(painterResource(R.drawable.ic_repeat), "重试")
+                    Icon(painterResource(R.drawable.ic_refresh), "重试")
                 }
                 IconButton({ transfers.remove(item.id) }) {
                     Icon(painterResource(R.drawable.ic_close), if (item.status == Status.DONE) "移除" else "取消")

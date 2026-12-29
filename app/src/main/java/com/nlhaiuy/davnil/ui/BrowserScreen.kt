@@ -369,7 +369,9 @@ fun BrowserScreen(
         },
         bottomBar = { if (selection.isNotEmpty()) SelectionBottomBar(selected, actions) },
         floatingActionButton = {
-            if (selection.isEmpty() && query == null) NewFab(
+            // 往下滑时收起，免得挡住最后几行的“⋮”
+            val scrolledDown = if (grid) gridState.lastScrolledForward else listState.lastScrolledForward
+            if (selection.isEmpty() && query == null && !scrolledDown) NewFab(
                 actions,
                 onRestore = if (client.isInfiniCloud) {
                     { onOpen(RestoreList(key.directory, key.title)) }

@@ -215,7 +215,7 @@ def _():
 @section("tabs")
 def _():
     files_root()
-    tap("更多操作", last=True)
+    row_menu("出行清单.txt")
     tap("下载")
     time.sleep(2)
     shot("20-after-download")

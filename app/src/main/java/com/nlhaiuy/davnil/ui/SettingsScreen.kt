@@ -146,14 +146,14 @@ fun SettingsScreen(model: AppModel, client: WebDavClient, onOpenOffline: () -> U
                 )
                 SliderItem(
                     R.drawable.ic_subtitles, "字幕字号", "${(scale * 100).roundToInt()}%",
-                    value = scale, range = 0.5f..2.5f, steps = 19,
+                    value = scale, range = 0.5f..2.5f,
                 ) {
                     style.scale = (it * 10).roundToInt() / 10f
                     scale = style.scale
                 }
                 SliderItem(
                     R.drawable.ic_subtitles, "字幕高度", if (position == 100) "最底部" else "上移 ${100 - position}%",
-                    value = (100 - position).toFloat(), range = 0f..50f, steps = 9,
+                    value = (100 - position).toFloat(), range = 0f..50f,
                 ) {
                     style.position = 100 - (it / 5).roundToInt() * 5
                     position = style.position
@@ -373,13 +373,12 @@ private fun SliderItem(
     value_: String,
     value: Float,
     range: ClosedFloatingPointRange<Float>,
-    steps: Int,
     onChange: (Float) -> Unit,
 ) {
     ListItem(
         headlineContent = { Text(title) },
         leadingContent = { SettingIcon(icon) },
         trailingContent = { Text(value_) },
-        supportingContent = { Slider(value, onChange, valueRange = range, steps = steps) },
+        supportingContent = { Slider(value, onChange, valueRange = range) },
     )
 }

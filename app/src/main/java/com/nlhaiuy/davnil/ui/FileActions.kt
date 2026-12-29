@@ -483,7 +483,7 @@ fun NewFab(actions: FileActions, onRestore: (() -> Unit)? = null) {
                 icon = { Icon(painterResource(icon), null) },
             )
         }
-        if (onRestore != null) item(R.drawable.ic_repeat, "找回删除的文件", onRestore)
+        if (onRestore != null) item(R.drawable.ic_refresh, "找回删除的文件", onRestore)
         item(R.drawable.ic_folder, "新建文件夹", actions.newFolder)
         item(R.drawable.ic_image, "上传照片和视频", actions.uploadMedia)
         item(R.drawable.ic_file, "上传文件", actions.upload)

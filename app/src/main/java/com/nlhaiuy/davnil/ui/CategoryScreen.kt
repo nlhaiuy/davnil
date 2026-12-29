@@ -89,7 +89,7 @@ fun CategoriesScreen(model: AppModel, client: WebDavClient, onOpen: (Category) -
         "分类",
         actions = {
             IconButton({ model.scanCategories(client, force = true) }, enabled = !state.scanning) {
-                Icon(painterResource(R.drawable.ic_repeat), "重新扫描")
+                Icon(painterResource(R.drawable.ic_refresh), "重新扫描")
             }
         },
     ) { page ->
