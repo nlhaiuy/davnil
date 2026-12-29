@@ -561,6 +561,8 @@ def _():
     shell("am force-stop moe.shizuku.privileged.api")
     shell("am start -n moe.shizuku.privileged.api/moe.shizuku.manager.MainActivity")
     time.sleep(5)
+    # 模拟器偶尔弹出“允许无线调试”的系统对话框
+    tap_any("Cancel", timeout=3)
     shot("49-shizuku-home")
     # 标题带数量，如 “Authorized 0 applications”
     tap("uthorized", timeout=8)
