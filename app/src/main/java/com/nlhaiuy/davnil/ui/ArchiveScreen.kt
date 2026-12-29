@@ -20,7 +20,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -523,7 +522,7 @@ private fun ArchiveImage(session: Session, item: ArchiveItem) {
         when {
             loaded != null -> ZoomableAsyncImage(loaded, item.name, Modifier.fillMaxSize())
             error != null -> Text(error.orEmpty(), color = Color.White)
-            else -> CircularProgressIndicator()
+            else -> Loading()
         }
     }
 }

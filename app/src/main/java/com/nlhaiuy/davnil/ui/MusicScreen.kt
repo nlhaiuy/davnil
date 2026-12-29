@@ -1,5 +1,9 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+
 package com.nlhaiuy.davnil.ui
 
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.FilledTonalIconButton
@@ -16,8 +20,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.zIndex
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nlhaiuy.davnil.player.Sleep
 import com.nlhaiuy.davnil.player.SleepTimer
@@ -56,7 +58,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -187,36 +188,28 @@ fun MusicScreen(model: AppModel, client: WebDavClient, onBack: () -> Unit) {
                 actions = {
                     val sleep by SleepTimer.state.collectAsStateWithLifecycle()
                     var sleepMenu by remember { mutableStateOf(false) }
-                    Box {
-                        TextButton({ sleepMenu = true }) {
-                            Text(
-                                when (val value = sleep) {
-                                    null -> "定时"
-                                    Sleep.EndOfTrack -> "本曲后停"
-                                    is Sleep.At -> {
-                                        val minutes = (value.time - SystemClock.elapsedRealtime()) / 60_000 + 1
-                                        "$minutes 分后停"
-                                    }
+                    FilledTonalButton({ sleepMenu = true }) {
+                        Text(
+                            when (val value = sleep) {
+                                null -> "定时"
+                                Sleep.EndOfTrack -> "本曲后停"
+                                is Sleep.At -> {
+                                    val minutes = (value.time - SystemClock.elapsedRealtime()) / 60_000 + 1
+                                    "$minutes 分后停"
                                 }
-                            )
-                        }
-                        DropdownMenu(sleepMenu, { sleepMenu = false }) {
-                            for (minutes in listOf(15, 30, 60)) {
-                                DropdownMenuItem(
-                                    text = { Text("$minutes 分钟后") },
-                                    onClick = { SleepTimer.after(minutes); sleepMenu = false },
-                                )
                             }
-                            DropdownMenuItem(
-                                text = { Text("播完本曲") },
-                                onClick = { SleepTimer.endOfTrack(); sleepMenu = false },
-                            )
-                            if (sleep != null) DropdownMenuItem(
-                                text = { Text("取消定时") },
-                                onClick = { SleepTimer.cancel(); sleepMenu = false },
-                            )
-                        }
+                        )
                     }
+                    if (sleepMenu) ActionSheet(
+                        "定时停止", { sleepMenu = false },
+                        buildList {
+                            for (minutes in listOf(15, 30, 60)) {
+                                add(SheetAction(R.drawable.ic_pause, "$minutes 分钟后") { SleepTimer.after(minutes) })
+                            }
+                            add(SheetAction(R.drawable.ic_music, "播完本曲") { SleepTimer.endOfTrack() })
+                            if (sleep != null) add(SheetAction(R.drawable.ic_close, "取消定时") { SleepTimer.cancel() })
+                        },
+                    )
                     IconButton({ queueOpen = true }) {
                         Icon(painterResource(R.drawable.ic_queue), "播放列表")
                     }
@@ -244,7 +237,7 @@ fun MusicScreen(model: AppModel, client: WebDavClient, onBack: () -> Unit) {
                     Cover(state.artwork, Modifier.padding(8.dp).aspectRatio(1f).clip(RoundedCornerShape(40.dp)))
                 }
             }
-            if (lyrics.isNotEmpty()) TextButton({ showLyrics = !showLyrics }) {
+            if (lyrics.isNotEmpty()) FilledTonalButton({ showLyrics = !showLyrics }, Modifier.padding(bottom = 8.dp)) {
                 Text(if (showLyrics) "显示封面" else "显示歌词")
             }
             Text(
@@ -290,7 +283,7 @@ fun MusicScreen(model: AppModel, client: WebDavClient, onBack: () -> Unit) {
                 ) {
                     Icon(painterResource(R.drawable.ic_shuffle), if (state.shuffle) "关闭随机" else "随机播放")
                 }
-                FilledTonalIconButton({ music.player.seekToPrevious() }, Modifier.size(64.dp)) {
+                FilledTonalIconButton({ music.player.seekToPrevious() }, IconButtonDefaults.shapes(), Modifier.size(64.dp)) {
                     Icon(painterResource(R.drawable.ic_previous), "上一首")
                 }
                 // 播放时是圆角方块，暂停时是圆
@@ -303,7 +296,7 @@ fun MusicScreen(model: AppModel, client: WebDavClient, onBack: () -> Unit) {
                         "播放或暂停", Modifier.size(48.dp),
                     )
                 }
-                FilledTonalIconButton({ music.player.seekToNext() }, Modifier.size(64.dp)) {
+                FilledTonalIconButton({ music.player.seekToNext() }, IconButtonDefaults.shapes(), Modifier.size(64.dp)) {
                     Icon(painterResource(R.drawable.ic_next), "下一首")
                 }
                 FilledIconToggleButton(
@@ -343,6 +336,10 @@ private fun QueueList(music: Music) {
     val state = music.state
     var dragged by remember { mutableStateOf<String?>(null) }
     var offset by remember { mutableFloatStateOf(0f) }
+    Text(
+        "播放列表 · ${state.queue.size} 首", Modifier.padding(start = 24.dp, bottom = 12.dp),
+        style = MaterialTheme.typography.titleMedium,
+    )
     LazyColumn(state = rememberLazyListState(state.index)) {
         itemsIndexed(state.queue, key = { index, _ -> state.queueKeys.getOrElse(index) { index.toString() } }) { index, title ->
             val id = state.queueKeys.getOrElse(index) { index.toString() }
@@ -351,8 +348,14 @@ private fun QueueList(music: Music) {
                 Modifier.fillMaxWidth().onSizeChanged { height = it.height }
                     .zIndex(if (dragged == id) 1f else 0f)
                     .graphicsLayer { translationY = if (dragged == id) offset else 0f }
+                    .padding(horizontal = 12.dp, vertical = 1.dp).clip(RoundedCornerShape(20.dp))
+                    // 正在放的那首加底色；拖动中的行也要不透明
+                    .background(
+                        if (index == state.index) MaterialTheme.colorScheme.secondaryContainer
+                        else MaterialTheme.colorScheme.surfaceBright
+                    )
                     .clickable { music.playAt(index) }
-                    .padding(start = 24.dp, end = 8.dp),
+                    .padding(start = 16.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(

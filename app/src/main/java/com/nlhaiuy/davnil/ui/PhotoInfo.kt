@@ -1,11 +1,23 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+
 package com.nlhaiuy.davnil.ui
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import android.graphics.BitmapFactory
 import android.media.ExifInterface
 import android.text.format.Formatter
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -30,19 +42,27 @@ fun PhotoInfo(entry: DavEntry, loader: ImageLoader, onClose: () -> Unit) {
             else loader.diskCache?.openSnapshot(entry.cacheKey)?.use { read(it.data.toFile()) }.orEmpty()
         }
     }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("照片信息") },
-        text = {
-            val basic = listOfNotNull(
-                entry.name,
-                entry.size?.let { "大小：${Formatter.formatFileSize(context, it)}" },
-                entry.modifiedDay?.let { "修改时间：$it" },
-            )
-            Text((basic + details).joinToString("\n"))
-        },
-        confirmButton = { TextButton(onClose) { Text("关闭") } },
+    val basic = listOfNotNull(
+        entry.size?.let { "大小：${Formatter.formatFileSize(context, it)}" },
+        entry.modifiedDay?.let { "修改时间：$it" },
     )
+    val rows = basic + details
+    ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+            Text(
+                entry.name, Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            rows.forEachIndexed { index, row ->
+                ListItem(
+                    headlineContent = { Text(row.substringAfter('：')) },
+                    overlineContent = { Text(row.substringBefore('：')) },
+                    colors = groupColors(),
+                    modifier = Modifier.groupItem(index, rows.size),
+                )
+            }
+        }
+    }
 }
 
 private fun read(file: File): List<String> = runCatching {

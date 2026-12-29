@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -82,7 +81,7 @@ fun TextScreen(client: WebDavClient, key: TextFile, onBack: () -> Unit) {
         val content = lines
         if (content == null) {
             val message = error
-            if (message == null) CircularProgressIndicator(Modifier.padding(padding).padding(32.dp))
+            if (message == null) Loading(Modifier.padding(padding).padding(32.dp))
             else Text(message, Modifier.padding(padding).padding(16.dp))
         } else {
             SelectionContainer {

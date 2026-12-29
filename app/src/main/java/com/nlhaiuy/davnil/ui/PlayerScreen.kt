@@ -49,7 +49,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -422,7 +421,7 @@ private fun PlayerContent(
             onHud = { hud = it },
         )
 
-        if (!state.loaded && state.error == null && meteredAsk == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
+        if (!state.loaded && state.error == null && meteredAsk == null) Loading(Modifier.align(Alignment.Center))
         hud?.let { HudOverlay(it) }
         notice?.let {
             Text(

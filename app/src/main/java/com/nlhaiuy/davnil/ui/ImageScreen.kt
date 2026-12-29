@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -90,7 +89,7 @@ fun ImageScreen(model: AppModel, client: WebDavClient, key: Photo, onBack: () ->
         if (list.isNullOrEmpty()) {
             when {
                 error != null -> Text(error.orEmpty(), color = Color.White)
-                list == null -> CircularProgressIndicator()
+                list == null -> Loading()
                 else -> Text("没有图片", color = Color.White)
             }
             IconButton(onBack, Modifier.align(Alignment.TopStart).safeDrawingPadding()) {
@@ -220,7 +219,7 @@ private fun Gallery(
                 }
             }
         }
-        if (busy) CircularProgressIndicator(Modifier.align(Alignment.Center))
+        if (busy) Loading(Modifier.align(Alignment.Center))
         message?.let {
             Text(
                 it, color = Color.White,
@@ -311,7 +310,7 @@ private fun Page(entry: DavEntry, loader: ImageLoader, visible: Boolean, onTap: 
                 Text("加载失败，点击重试", color = Color.White)
             }
         } else if (!state.isImageDisplayed) {
-            CircularProgressIndicator()
+            Loading()
         }
     }
 }

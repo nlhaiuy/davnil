@@ -1,5 +1,6 @@
 package com.nlhaiuy.davnil.ui
 
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.Arrangement
@@ -76,6 +77,7 @@ fun LoginScreen(model: AppModel) {
             .verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
     ) {
+        TypeBadge(R.drawable.ic_folder, Modifier.size(72.dp))
         Text("连接 WebDAV", style = MaterialTheme.typography.headlineMedium)
         OutlinedTextField(
             url, { url = it }, Modifier.fillMaxWidth(), label = { Text("服务器地址") }, singleLine = true,
