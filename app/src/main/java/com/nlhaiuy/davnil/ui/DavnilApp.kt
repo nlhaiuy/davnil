@@ -70,6 +70,7 @@ import androidx.navigation3.ui.NavDisplay
 import com.nlhaiuy.davnil.AppModel
 import com.nlhaiuy.davnil.R
 import com.nlhaiuy.davnil.ThemeMode
+import com.nlhaiuy.davnil.data.Category
 import com.nlhaiuy.davnil.data.WebDavClient
 import com.nlhaiuy.davnil.data.isInfiniCloud
 import kotlinx.serialization.Serializable
@@ -100,6 +101,12 @@ data class PdfFile(val url: String, val title: String, val size: Long, val local
 data object OfflineFiles : NavKey
 
 @Serializable
+data object CategoryTab : NavKey
+
+@Serializable
+data class CategoryList(val category: Category) : NavKey
+
+@Serializable
 data object NowPlaying : NavKey
 
 @Serializable
@@ -110,6 +117,7 @@ data object SettingsPage : NavKey
 
 private val tabs = listOf(
     Triple(null, "文件", R.drawable.ic_folder),
+    Triple(CategoryTab, "分类", R.drawable.ic_category),
     Triple(TransferList, "传输", R.drawable.ic_transfer),
     Triple(SettingsPage, "设置", R.drawable.ic_settings),
 )
@@ -218,7 +226,8 @@ private fun Navigation(model: AppModel, client: WebDavClient) {
     // 全屏页面不显示底部栏
     val top = backStack.lastOrNull()
     val showTabs = !selecting &&
-        (top is Browse || top == TransferList || top == SettingsPage || top == OfflineFiles)
+        (top is Browse || top == TransferList || top == SettingsPage || top == OfflineFiles ||
+            top == CategoryTab || top is CategoryList)
     val showMini = showTabs && music != null && music.state.title != null
 
     // 标签页压在文件栈之上，切换时各层目录和滚动位置不丢
@@ -228,7 +237,9 @@ private fun Navigation(model: AppModel, client: WebDavClient) {
             while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
             return
         }
-        while (backStack.lastOrNull().let { it == TransferList || it == SettingsPage || it == OfflineFiles }) {
+        while (backStack.lastOrNull().let {
+                it == TransferList || it == SettingsPage || it == OfflineFiles || it == CategoryTab || it is CategoryList
+            }) {
             backStack.removeAt(backStack.lastIndex)
         }
         if (tab != null) backStack.add(tab)
@@ -284,6 +295,12 @@ private fun Navigation(model: AppModel, client: WebDavClient) {
                     onOpen = { next -> if (backStack.lastOrNull() == key) backStack.add(next) },
                 )
             }
+            entry<CategoryTab>(metadata = fadeOnly) {
+                CategoriesScreen(model, client) { backStack.add(CategoryList(it)) }
+            }
+            entry<CategoryList> { key ->
+                CategoryScreen(model, client, key.category, { backStack.add(it) }, ::back)
+            }
             entry<TransferList>(metadata = fadeOnly) { TransferScreen { backStack.add(OfflineFiles) } }
             entry<SettingsPage>(metadata = fadeOnly) {
                 SettingsScreen(model, client) { backStack.add(OfflineFiles) }
@@ -320,7 +337,11 @@ private fun Navigation(model: AppModel, client: WebDavClient) {
     if (showTabs) ShortNavigationBar {
         for ((tab, label, icon) in tabs) {
             ShortNavigationBarItem(
-                selected = if (tab == null) top is Browse else top == tab,
+                selected = when (tab) {
+                    null -> top is Browse
+                    CategoryTab -> top == CategoryTab || top is CategoryList
+                    else -> top == tab
+                },
                 onClick = { selectTab(tab) },
                 icon = {
                     BadgedBox(badge = {

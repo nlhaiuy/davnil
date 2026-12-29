@@ -2,6 +2,8 @@ package com.nlhaiuy.davnil
 
 import com.nlhaiuy.davnil.data.Account
 import com.nlhaiuy.davnil.data.Capacity
+import com.nlhaiuy.davnil.data.Category
+import com.nlhaiuy.davnil.data.scan
 import com.nlhaiuy.davnil.data.capacity
 import com.nlhaiuy.davnil.data.DavEntry
 import com.nlhaiuy.davnil.data.ServerCheck
@@ -34,6 +36,21 @@ import org.junit.Test
 import java.nio.charset.Charset
 
 class CoreTest {
+    @Test
+    fun scanCollectsByCategory() = runBlocking {
+        fun dir(name: String, url: String) = DavEntry(name, url, true, null, null)
+        fun file(name: String) = DavEntry(name, "/$name", false, 1, null)
+        val tree = mapOf(
+            "/" to listOf(dir("a", "/a/"), dir(".zfs", "/.zfs/"), dir("bad", "/bad/"), file("x.JPG"), file("y.bin")),
+            "/a/" to listOf(file("m.mp3"), file("d.pdf"), file(".hidden.png")),
+        )
+        val result = scan("/", { tree[it] ?: error(it) })
+        assertEquals(listOf("x.JPG", "m.mp3", "d.pdf"), result.files.map { it.name })
+        assertEquals(2, result.folders)
+        assertEquals(1, result.failed)
+        assertEquals(listOf("m.mp3"), result.files.filter(Category.AUDIO::matches).map { it.name })
+    }
+
     @Test
     fun updateCheckFallsBackToReleasePage() {
         MockWebServer().use { server ->

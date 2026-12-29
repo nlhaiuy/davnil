@@ -622,7 +622,7 @@ private fun ErrorPage(message: String, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun EntryRow(
+fun EntryRow(
     client: WebDavClient,
     entry: DavEntry,
     loader: ImageLoader,
@@ -684,7 +684,7 @@ private fun Modifier.selectable(selected: Boolean, onClick: () -> Unit, onLongCl
 
 /** 图片显示缩略图；未加载出来时显示类型图标。只有可见项会发起请求。 */
 @Composable
-private fun Thumbnail(client: WebDavClient, entry: DavEntry, loader: ImageLoader, allowNetwork: Boolean, modifier: Modifier) {
+fun Thumbnail(client: WebDavClient, entry: DavEntry, loader: ImageLoader, allowNetwork: Boolean, modifier: Modifier) {
     val context = LocalContext.current
     val icon = when {
         entry.isDirectory -> R.drawable.ic_folder

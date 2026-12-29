@@ -17,6 +17,11 @@ import coil3.gif.AnimatedImageDecoder
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import com.nlhaiuy.davnil.data.Account
+import com.nlhaiuy.davnil.data.Category
+import com.nlhaiuy.davnil.data.scan
+import com.nlhaiuy.davnil.ui.describe
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import com.nlhaiuy.davnil.data.CredentialStore
 import com.nlhaiuy.davnil.data.DavEntry
 import com.nlhaiuy.davnil.data.SortBy
@@ -173,6 +178,63 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         _shared.value = emptyList()
     }
 
+    data class Categories(
+        val files: List<DavEntry> = emptyList(),
+        val scannedAt: Long = 0,
+        val scanning: Boolean = false,
+        val folders: Int = 0,
+        val failed: Int = 0,
+        val truncated: Boolean = false,
+        val error: String? = null,
+    )
+
+    private val _categories = MutableStateFlow(Categories())
+    val categories = _categories.asStateFlow()
+    private var scanJob: Job? = null
+    private val scanPrefs = application.getSharedPreferences("categories", Context.MODE_PRIVATE)
+
+    /** 分类里的文件当作一个"目录"缓存起来，看图页按它左右翻。 */
+    fun categoryKey(category: Category) = "category:${category.name}"
+
+    /** 不强制时先用上次的结果，超过一天才重新扫描。 */
+    fun scanCategories(client: WebDavClient, force: Boolean) {
+        if (scanJob?.isActive == true) return
+        scanJob = viewModelScope.launch {
+            if (_categories.value.scannedAt == 0L) {
+                val saved = withContext(Dispatchers.IO) { disk.load("category:all") }
+                if (saved != null) _categories.value = Categories(
+                    saved, scanPrefs.getLong("at", 0), failed = scanPrefs.getInt("failed", 0),
+                    truncated = scanPrefs.getBoolean("truncated", false),
+                )
+            }
+            val age = System.currentTimeMillis() - _categories.value.scannedAt
+            if (!force && age < 24 * 3600_000L) return@launch
+            _categories.value = _categories.value.copy(scanning = true, folders = 0, error = null)
+            try {
+                val result = scan(client.root.toString(), { refresh(client, it) }) {
+                    _categories.value = _categories.value.copy(folders = it)
+                }
+                val now = System.currentTimeMillis()
+                _categories.value = Categories(
+                    result.files, now, folders = result.folders, failed = result.failed, truncated = result.truncated,
+                )
+                withContext(Dispatchers.IO) {
+                    disk.save("category:all", result.files)
+                    Category.entries.forEach { category ->
+                        listings.remove(categoryKey(category))
+                        disk.save(categoryKey(category), result.files.filter(category::matches))
+                    }
+                }
+                scanPrefs.edit().putLong("at", now).putInt("failed", result.failed)
+                    .putBoolean("truncated", result.truncated).apply()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _categories.value = _categories.value.copy(scanning = false, error = describe(e))
+            }
+        }
+    }
+
     /** 在目录及子目录中按名称搜索，最多扫描 500 个文件夹。 */
     suspend fun search(client: WebDavClient, directory: String, query: String): List<DavEntry> {
         val found = mutableListOf<DavEntry>()
@@ -214,6 +276,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun logout() {
+        scanJob?.cancel()
+        _categories.value = Categories()
+        scanPrefs.edit().clear().apply()
         discardShared()
         Transfers.get(getApplication()).clear()
         store.clear()
