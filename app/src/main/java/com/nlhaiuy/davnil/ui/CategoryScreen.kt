@@ -45,6 +45,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
@@ -98,7 +102,8 @@ fun CategoriesScreen(model: AppModel, client: WebDavClient, onOpen: (Category) -
             val status = state.error ?: when {
                 state.scanning -> "正在扫描，已读取 ${state.folders} 个文件夹"
                 state.scannedAt > 0 -> listOfNotNull(
-                    "扫描于 " + DateUtils.getRelativeTimeSpanString(state.scannedAt),
+                    if (System.currentTimeMillis() - state.scannedAt < 60_000) "刚刚扫描"
+                    else "扫描于 " + DateUtils.getRelativeTimeSpanString(state.scannedAt),
                     "${state.failed} 个文件夹读取失败".takeIf { state.failed > 0 },
                     "文件夹太多，只扫描了一部分".takeIf { state.truncated },
                 ).joinToString(" · ")
@@ -235,10 +240,20 @@ fun CategoryScreen(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     items(files, key = { it.url }) { entry ->
-                        Box(
-                            Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp))
-                                .clickable(onClickLabel = entry.name) { open(entry) },
-                        ) { Thumbnail(client, entry, loader, allowNetwork, Modifier.fillMaxSize()) }
+                        Column(
+                            Modifier.clip(RoundedCornerShape(10.dp)).clickable { open(entry) }
+                                .semantics { contentDescription = entry.name },
+                        ) {
+                            Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp))) {
+                                Thumbnail(client, entry, loader, allowNetwork, Modifier.fillMaxSize())
+                            }
+                            // 视频光看一帧分不清，带上文件名
+                            if (category == Category.VIDEO) Text(
+                                entry.name, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.fillMaxWidth().padding(2.dp),
+                            )
+                        }
                     }
                 }
             } else {

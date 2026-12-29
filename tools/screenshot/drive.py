@@ -529,14 +529,20 @@ def _():
     tap("更新", last=True)
     time.sleep(8)
     shot("60-system-prompt")
+    toggled = False
     for step in range(8):
         if f"versionCode=90001 " in shell(f"dumpsys package {PACKAGE}"):
             break
-        if tap_any("Allow from this source", timeout=3):
-            shot(f"61-allow-{step}")
+        # 打开开关后确认框会直接弹出来，先看有没有
+        if tap_any("Update", "Install", timeout=5):
+            time.sleep(5)
+        elif toggled:
             key("KEYCODE_BACK", 4)
-        elif tap_any("Settings", "Update", "Install", timeout=3):
-            time.sleep(4)
+        elif tap_any("Allow from this source", timeout=3):
+            toggled = True
+            time.sleep(3)
+        else:
+            tap_any("Settings", timeout=3)
         shot(f"62-step-{step}")
     wait_version(90001, 60)
 
