@@ -103,6 +103,19 @@ def section(name):
     return wrap
 
 
+def row_menu(label):
+    """点某一行右侧的“更多操作”。被新建按钮或底栏挡住时先往上滑一点。"""
+    for _ in range(3):
+        _, y = find(label)
+        buttons = [center(n) for n in nodes() if n.get("content-desc") == "更多操作"]
+        nearest = min(buttons, key=lambda point: abs(point[1] - y), default=None)
+        if nearest and abs(nearest[1] - y) < 60:
+            return tap(nearest)
+        shell("input swipe 500 1500 500 1100 400")
+        time.sleep(1)
+    raise RuntimeError(f"{label} 右侧没有可点的更多操作")
+
+
 @section("login")
 def _():
     restart()
@@ -240,13 +253,6 @@ def _():
 
 def texts():
     return [n.get("text", "") for n in nodes()]
-
-
-def row_menu(label):
-    """点某一行右侧的“更多操作”。"""
-    _, y = find(label)
-    buttons = [center(n) for n in nodes() if n.get("content-desc") == "更多操作"]
-    tap(min(buttons, key=lambda point: abs(point[1] - y)))
 
 
 @section("archive")
