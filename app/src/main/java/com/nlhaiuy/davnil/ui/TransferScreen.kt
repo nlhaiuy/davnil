@@ -116,7 +116,7 @@ private fun TransferRow(item: Transfer, transfers: Transfers, shape: Modifier) {
     val openable = !item.upload && item.status == Status.DONE && item.local != null
     val status = when (item.status) {
         Status.QUEUED -> "等待$direction"
-        Status.RUNNING -> "${direction}中 ${size(item.done)}" + (if (item.total > 0) " / ${size(item.total)}" else "") +
+        Status.RUNNING -> item.error ?: "${direction}中 ${size(item.done)}" + (if (item.total > 0) " / ${size(item.total)}" else "") +
             (if (speed > 0) " · ${size(speed)}/s" else "")
         Status.DONE -> when {
             item.offline -> "已离线保存"

@@ -156,7 +156,9 @@ class TransferService : JobService() {
 
     private suspend fun run(id: String) {
         transfers.change(id) { it.copy(status = Status.RUNNING, error = null) }
-        try {
+        var attempt = 0
+        var reached = 0L
+        while (true) try {
             val account = CredentialStore(this).load() ?: throw IOException("未登录")
             val client = WebDavClient(account)
             val http = client.http.newBuilder()
@@ -172,14 +174,30 @@ class TransferService : JobService() {
                 transfers.deleteStagedCopy(item)
                 transfers.uploadFinished()
             }
+            return
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // 取消引起的网络异常不算失败
             coroutineContext.ensureActive()
             Diagnostics.record("传输", "${e.javaClass.simpleName}: ${e.message}")
-            failures++
-            transfers.change(id) { it.copy(status = Status.FAILED, error = describe(e)) }
+            val item = transfers.find(id) ?: return
+            // 下载能续传：比上次多收到了数据，就重新计次
+            if (!item.upload && item.done > reached) {
+                reached = item.done
+                attempt = 0
+            }
+            if (attempt < RETRY_DELAYS.size && retryable(e, item.upload)) {
+                val wait = RETRY_DELAYS[attempt++]
+                transfers.change(id) { it.copy(error = "${describe(e)}，$wait 秒后重试") }
+                // 这期间断网超过任务要求时，系统会停掉任务，联网后重新排队
+                delay(wait * 1000)
+                transfers.change(id) { it.copy(error = null) }
+            } else {
+                failures++
+                transfers.change(id) { it.copy(status = Status.FAILED, error = describe(e)) }
+                return
+            }
         }
     }
 

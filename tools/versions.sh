@@ -13,7 +13,8 @@ for d in androidx.compose:compose-bom androidx.compose.material3:material3 andro
   androidx.core:core-ktx androidx.lifecycle:lifecycle-viewmodel-compose androidx.navigation3:navigation3-ui \
   androidx.media3:media3-exoplayer com.android.tools.build:gradle androidx.graphics:graphics-shapes; do show $g $d; done
 for d in org.jetbrains.kotlin:kotlin-gradle-plugin com.squareup.okhttp3:okhttp io.coil-kt.coil3:coil-compose \
-  me.saket.telephoto:zoomable-image-coil3 dev.jdtech.mpv:libmpv org.apache.commons:commons-compress org.tukaani:xz; do show $c $d; done
+  me.saket.telephoto:zoomable-image-coil3 dev.jdtech.mpv:libmpv org.apache.commons:commons-compress org.tukaani:xz me.zhanghai.android.libarchive:library \
+  dev.rikka.shizuku:api dev.rikka.shizuku:provider junit:junit org.json:json; do show $c $d; done
 echo "gradle $(curl -fsS https://services.gradle.org/versions/current | grep -o '"version" *: *"[^"]*"')"
 
 # 打印 Material 3 里要用到的接口签名，写界面时对照

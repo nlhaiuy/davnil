@@ -1,5 +1,10 @@
 package com.nlhaiuy.davnil
 
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import java.io.IOException
+import com.nlhaiuy.davnil.data.HttpStatusException
+import com.nlhaiuy.davnil.transfer.retryable
 import com.nlhaiuy.davnil.data.Account
 import com.nlhaiuy.davnil.data.Capacity
 import com.nlhaiuy.davnil.data.Category
@@ -36,6 +41,16 @@ import org.junit.Test
 import java.nio.charset.Charset
 
 class CoreTest {
+    @Test
+    fun retryOnlyTransientErrors() {
+        assertTrue(retryable(IOException("Connection reset"), upload = false))
+        assertTrue(retryable(HttpStatusException(503), upload = false))
+        assertTrue(retryable(HttpStatusException(412), upload = true))
+        assertFalse(retryable(HttpStatusException(401), upload = true))
+        assertFalse(retryable(IOException("write failed: ENOSPC"), upload = false))
+        assertFalse(retryable(IOException("无法写入下载目录"), upload = false))
+    }
+
     @Test
     fun scanCollectsByCategory() = runBlocking {
         fun dir(name: String, url: String) = DavEntry(name, url, true, null, null)
