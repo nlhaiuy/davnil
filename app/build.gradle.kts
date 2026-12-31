@@ -35,6 +35,17 @@ android {
         buildTypes.getByName("release").signingConfig = signingConfigs.getByName("release")
     }
 
+    // 删掉没用到的代码和资源，安装包小一半左右
+    buildTypes.getByName("release") {
+        isMinifyEnabled = true
+        isShrinkResources = true
+        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        // 模拟器测试跑的也是压缩后的包，没有正式密钥时用调试签名
+        if (System.getenv("DAVNIL_EMULATOR") != null && keystore == null) {
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
     buildFeatures {
         compose = true
         aidl = true

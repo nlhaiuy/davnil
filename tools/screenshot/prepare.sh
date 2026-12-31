@@ -47,7 +47,7 @@ printf 'subjectAltName=IP:10.0.2.2\nbasicConstraints=CA:FALSE\nextendedKeyUsage=
 openssl x509 -req -in "$work/server.csr" -CA "$work/ca.pem" -CAkey "$work/ca.key" -CAcreateserial -days 2 \
   -extfile "$work/ext" -out "$work/server.pem"
 
-overlay=app/src/debug
+overlay=app/src/release
 mkdir -p "$overlay/res/raw" "$overlay/res/xml"
 cp "$work/ca.pem" "$overlay/res/raw/test_ca.pem"
 cat > "$overlay/res/xml/test_network.xml" <<'XML'
