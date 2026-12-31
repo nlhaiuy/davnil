@@ -61,7 +61,7 @@ dependencies {
     // 在线查看 zip 和 7z；xz 是 7z 常用的 LZMA 算法
     implementation("org.apache.commons:commons-compress:1.28.0")
     implementation("org.tukaani:xz:1.13")
-    implementation("me.zhanghai.android.libarchive:library:1.1.6")
+    implementation("me.zhanghai.android.libarchive:library:1.1.7")
     // 静默安装更新
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
@@ -77,6 +77,6 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     // Android 自带 org.json，单元测试里需要真实实现
-    testImplementation("org.json:json:20250517")
+    testImplementation("org.json:json:20261213")
     testImplementation("com.squareup.okhttp3:mockwebserver3:5.5.1")
 }
